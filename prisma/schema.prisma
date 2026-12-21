@@ -83,6 +83,7 @@ model Household {
   revision     Int @default(0)
   demo         Boolean @default(false)
   calendarFeedNonce String?
+  barcodeProducts Json @default("[]")
   updatedAt    DateTime @updatedAt
   pantry       PantryItem[]
   recipes      Recipe[]
@@ -103,6 +104,8 @@ model PantryItem {
   category    String
   location    String
   expiry      String @default("")
+  useSoon     Boolean @default(false)
+  barcode     String?
   packageQuantity Float?
   packageUnit String?
   position    Int
@@ -183,6 +186,7 @@ model ShoppingExtra {
   week        String
   quantity    Float
   unit        String
+  category    String?
   position    Int
   @@id([householdId,id])
   @@unique([householdId,key])

@@ -1,0 +1,1 @@
+ALTER TABLE "pantry_items" ADD COLUMN "useSoon" BOOLEAN NOT NULL DEFAULT false;

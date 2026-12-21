@@ -11,6 +11,7 @@ async function handler(request:Request){
   if(request.method!=='GET'&&request.headers.get('origin')!==new URL(process.env.BETTER_AUTH_URL!).origin)return json({error:'INVALID_ORIGIN'},403);
   try{
     const session=await getAuth().api.getSession({headers:request.headers});if(!session)return json({error:'UNAUTHORIZED'},401);
+    if((request.method!=='GET'||request.headers.has('x-kitchen-account'))&&request.headers.get('x-kitchen-account')!==session.user.id)return json({error:'ACCOUNT_CHANGED'},412);
     const db=getDb();
     let house=await db.household.upsert({where:{ownerId:session.user.id},create:{ownerId:session.user.id},update:{}});
     if(request.method==='POST'){

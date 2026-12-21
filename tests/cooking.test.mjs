@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {consumeIngredients,recordCooking,removeCooking} from '../dist/cooking.js';
+import {consumeIngredients,recordCooking,removeCooking,recipesLastCooked} from '../dist/cooking.js';
 import {emptyKitchen,mergeKitchen} from '../dist/sync.js';
 import {shoppingList} from '../dist/logic.js';
 const item=(id,name,quantity,unit='g')=>({id,name,quantity,unit,category:'Other',location:'Pantry',expiry:''});
@@ -21,3 +21,35 @@ test('concurrent different meals using the same stock require review even for eq
 test('legacy history stays intact and undo makes no retrospective pantry changes',()=>{const data=kitchen();data.history=[record];assert.equal(removeCooking(data,'h').pantry[0].quantity,1);});
 test('package sizes allow gram-based recipes to use fractions of cans and undo restores cans',()=>{const data=kitchen();data.recipes[0].ingredients=[{name:'Chickpeas',quantity:600,unit:'g'}];data.pantry=[{...item('can','Chickpeas',2,'can'),packageQuantity:400,packageUnit:'g'}];const cooked=recordCooking(data,record).state;assert.equal(cooked.pantry[0].quantity,.5);assert.equal(removeCooking(cooked,'h').pantry[0].quantity,2);});
 test('can-based recipes consume cans directly even when package size is provided',()=>{const pantry=[{...item('can','Chickpeas',2,'can'),packageQuantity:400,packageUnit:'g'}];const result=consumeIngredients(pantry,[{name:'Chickpeas',quantity:1,unit:'can'}],2,2);assert.equal(result.pantry[0].quantity,1);assert.deepEqual(result.shortages,[]);});
+
+test('confirmed quantities use the entered amounts and leave skipped ingredients untouched',()=>{
+  const data=kitchen();
+  data.recipes[0].ingredients.push({name:'Pesto',quantity:60,unit:'g'});
+  data.pantry.push(item('pesto','Pesto',190));
+  const {state}=recordCooking(data,record,[125,0]);
+  assert.deepEqual(state.pantry.map(p=>p.quantity),[.875,190]);
+  assert.equal(state.history[0].pantryEffect.ingredients[1].quantity,0);
+  const edited=recordCooking(state,{...record,date:'2026-11-20'}).state;
+  assert.equal(edited.pantry[0].quantity,.875);
+  assert.equal(edited.history[0].date,'2026-11-20');
+  const corrected=recordCooking(edited,{...record,date:'2026-11-20'},[100,60]).state;
+  assert.deepEqual(corrected.pantry.map(p=>p.quantity),[.9,130]);
+  assert.deepEqual(removeCooking(corrected,'h').pantry.map(p=>p.quantity),[1,190]);
+  assert.throws(()=>recordCooking(data,record,[-1,0]),/valid amount/);
+  assert.throws(()=>recordCooking(data,record,[100]),/valid amount/);
+});
+test('last cooked list groups by recipe, using latest date and both sort directions',()=>{
+  const other={...record,id:'other',recipeId:'different',recipeName:'Pasta',date:'2026-11-17'};
+  const older={...record,id:'older',date:'2026-11-16'};
+  const history=[older,other,record];
+  assert.deepEqual(recipesLastCooked(history).map(x=>[x.latest.id,x.count]),[['h',2],['other',1]]);
+  assert.deepEqual(recipesLastCooked(history,'oldest').map(x=>[x.latest.id,x.count]),[['other',1],['h',2]]);
+});
+test('marked stock is used first and a fully consumed use-soon flag survives undo',()=>{
+  const data=kitchen();
+  data.pantry=[item('large','Rice',500),{...item('leftovers','Rice',200),useSoon:true}];
+  const cooked=recordCooking(data,record).state;
+  assert.deepEqual(cooked.pantry.map(p=>p.id),['large']);
+  assert.equal(cooked.history[0].pantryEffect.deductions[0].item.id,'leftovers');
+  assert.equal(removeCooking(cooked,'h').pantry.find(p=>p.id==='leftovers').useSoon,true);
+});
