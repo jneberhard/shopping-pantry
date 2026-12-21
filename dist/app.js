@@ -1,4 +1,4 @@
-import {barcodeKey,barcodeDefaults,barcodeProductValid,addBarcodeStock,removeBarcodeStock} from './barcodes.js';
+import {barcodeKey,barcodeCandidates,barcodeDefaults,barcodeProductValid,addBarcodeStock,removeBarcodeStock} from './barcodes.js';
 import {recommendRecipes} from './recommendations.js';
 import {shoppingList,monday,shiftWeek,normalize,dateKey} from './logic.js';
 import {seed,photos} from './seed.js';
@@ -61,16 +61,44 @@ function options(values,current){return values.map(v=>`<option ${v===current?'se
 function field(label,input){return `<label class="field"><span>${label}</span>${input}</label>`;}
 function actions(label,deleteId=''){return `<div class="form-actions">${deleteId?`<button type="button" class="text-button danger" id="${deleteId}">Delete</button>`:''}<button type="submit" class="button primary">${label}</button></div>`;}
 function confirmAction(title,body,fn){modal(title,`<p>${body}</p><div class="form-actions"><button class="button" id="cancel">Cancel</button><button class="button primary" id="confirm">Confirm</button></div>`);on('cancel',()=>$('#modal').close());on('confirm',()=>{$('#modal').close();fn();});}
+const barcodeFormatField=()=>`<div data-barcode-formats hidden>${field('Barcode format',`<select name="barcodeFormat"><option value="">Choose the format on the package</option><option value="EAN-8">EAN-8</option><option value="UPC-E">UPC-E (compact UPC)</option></select>`)}<p class="help-text">These digits could identify two products. Pick the format or use the camera to tell them apart.</p></div>`;
+function bindBarcodeInput(form,fieldName,error){
+  const input=form.elements[fieldName],select=form.elements.barcodeFormat,panel=form.querySelector('[data-barcode-formats]');
+  function refresh(reset=false){
+    const candidates=barcodeCandidates(input.value);
+    if(reset){select.value='';error.textContent='';}
+    panel.hidden=candidates.length!==2;select.disabled=panel.hidden;
+    return candidates;
+  }
+  input.addEventListener('input',()=>refresh(true));
+  select.addEventListener('change',()=>{error.textContent='';});
+  refresh();
+  return ()=>{
+    const candidates=refresh();
+    if(candidates.length===1)return candidates[0].code;
+    if(candidates.length===2){
+      const match=candidates.find(c=>c.format===select.value);
+      if(match)return match.code;
+      error.textContent='Choose EAN-8 or UPC-E to use this barcode.';
+      select.focus();return null;
+    }
+    error.textContent='Check the digits under the UPC or EAN barcode and try again.';
+    return null;
+  };
+}
 function itemForm(item={},scan=false){
-  modal(item.id?'Edit pantry item':scan?'Add scanned item':'Add to your pantry',`<form id="item-form">${field('Ingredient name',`<input name="name" required maxlength="100" value="${esc(item.name||'')}" placeholder="e.g. Chickpeas" list="ingredient-names">`)}<datalist id="ingredient-names">${[...new Set(state.recipes.flatMap(r=>r.ingredients.map(i=>i.name)))].map(n=>`<option value="${esc(n)}">`).join('')}</datalist>${scan?`<p class="help-text">Barcode ${esc(item.barcode)}. Confirm the quantity and location before saving.</p>`:field('Retail barcode (optional)',`<input name="barcode" type="text" inputmode="numeric" maxlength="25" value="${esc(item.barcode||'')}" placeholder="Digits under the barcode">`)}<p class="form-error" id="item-error" role="status"></p><div class="form-grid">${field('Quantity',`<input name="quantity" required type="number" min="${scan?0.000001:0}" max="1000000" step="any" value="${item.quantity??1}">`)}${field('Unit',`<select name="unit">${options(units,item.unit||'each')}</select>`)}</div><div id="package-fields" class="package-fields"><h3>Size of each package (optional)</h3><p class="help-text">For example, 400 grams per can. This lets recipes use the correct amount from your packages.</p><div class="form-grid">${field('Amount per package',`<input name="packageQuantity" type="number" min="0.001" max="1000000" step="any" placeholder="e.g. 400" value="${item.packageQuantity??''}">`)}${field('Package measurement',`<select name="packageUnit">${options(measureUnits,item.packageUnit||'g')}</select>`)}</div></div><div class="form-grid">${field('Category',`<select name="category">${options(categories,item.category||'Produce')}</select>`)}${field('Location',`<select name="location">${options(storageLocations,item.location||'Pantry')}</select>`)}</div>${field('Best before (optional)',`<input name="expiry" type="date" value="${esc(item.expiry||'')}">`)}<label class="made-check"><input type="checkbox" name="useSoon" ${item.useSoon===true?'checked':''}><span>Use soon</span></label><p class="help-text">Prioritize this ingredient in “Use what I have”.</p>${actions('Save item',item.id?'delete-item':'')}</form>`);
+  modal(item.id?'Edit pantry item':scan?'Add scanned item':'Add to your pantry',`<form id="item-form">${field('Ingredient name',`<input name="name" required maxlength="100" value="${esc(item.name||'')}" placeholder="e.g. Chickpeas" list="ingredient-names">`)}<datalist id="ingredient-names">${[...new Set(state.recipes.flatMap(r=>r.ingredients.map(i=>i.name)))].map(n=>`<option value="${esc(n)}">`).join('')}</datalist>${scan?`<p class="help-text">Barcode ${esc(item.barcode)}. Confirm the quantity and location before saving.</p>`:field('Retail barcode (optional)',`<input name="barcode" type="text" inputmode="numeric" maxlength="25" value="${esc(item.barcode||'')}" placeholder="Digits under the barcode">`)+barcodeFormatField()}<p class="form-error" id="item-error" role="status"></p><div class="form-grid">${field('Quantity',`<input name="quantity" required type="number" min="${scan?0.000001:0}" max="1000000" step="any" value="${item.quantity??1}">`)}${field('Unit',`<select name="unit">${options(units,item.unit||'each')}</select>`)}</div><div id="package-fields" class="package-fields"><h3>Size of each package (optional)</h3><p class="help-text">For example, 400 grams per can. This lets recipes use the correct amount from your packages.</p><div class="form-grid">${field('Amount per package',`<input name="packageQuantity" type="number" min="0.001" max="1000000" step="any" placeholder="e.g. 400" value="${item.packageQuantity??''}">`)}${field('Package measurement',`<select name="packageUnit">${options(measureUnits,item.packageUnit||'g')}</select>`)}</div></div><div class="form-grid">${field('Category',`<select name="category">${options(categories,item.category||'Produce')}</select>`)}${field('Location',`<select name="location">${options(storageLocations,item.location||'Pantry')}</select>`)}</div>${field('Best before (optional)',`<input name="expiry" type="date" value="${esc(item.expiry||'')}">`)}<label class="made-check"><input type="checkbox" name="useSoon" ${item.useSoon===true?'checked':''}><span>Use soon</span></label><p class="help-text">Prioritize this ingredient in “Use what I have”.</p>${actions('Save item',item.id?'delete-item':'')}</form>`);
   const form=$('#item-form'),unitSelect=form.elements.unit;
+  const readBarcode=scan?null:bindBarcodeInput(form,'barcode',$('#item-error'));
   function packageVisibility(){const visible=packageUnits.includes(unitSelect.value);$('#package-fields').hidden=!visible;for(const input of $('#package-fields').querySelectorAll('input,select'))input.disabled=!visible;}
   unitSelect.onchange=packageVisibility;packageVisibility();
   form.onsubmit=e=>{
     e.preventDefault();
     const f=Object.fromEntries(new FormData(form));f.name=f.name.trim();if(!f.name)return;
-    const raw=scan?item.barcode:f.barcode.trim();f.barcode=raw?barcodeKey(raw):null;
-    if(raw&&!f.barcode){$('#item-error').textContent='Enter a valid UPC or EAN retail barcode.';return;}
+    const raw=scan?item.barcode:f.barcode.trim();
+    f.barcode=raw?(scan?item.barcode:readBarcode()):null;
+    delete f.barcodeFormat;
+    if(raw&&!f.barcode)return;
     f.quantity=Number(f.quantity);f.id=item.id||uid();f.useSoon=f.useSoon==='on';
     f.packageQuantity=packageUnits.includes(f.unit)&&f.packageQuantity?Number(f.packageQuantity):null;f.packageUnit=f.packageQuantity?f.packageUnit:null;
     try{
@@ -92,7 +120,7 @@ function itemForm(item={},scan=false){
 
 function barcodeDialog(mode){
   const adding=mode==='add';
-  modal(adding?'Scan to add':'Scan to remove',`<p>Point your camera at a product barcode, or type the digits below. Scanning alone won’t change your pantry.</p><div class="barcode-camera"><button type="button" class="button" id="start-barcode-camera">Start camera</button><button type="button" class="button" id="stop-barcode-camera" hidden>Stop camera</button><video id="barcode-preview" aria-label="Barcode camera preview" playsinline muted hidden></video><p class="help-text" id="camera-message" role="status"></p></div><form id="barcode-lookup">${field('Barcode digits',`<input name="code" inputmode="numeric" type="text" maxlength="25" autocomplete="off" required placeholder="e.g. 036000291452">`)}<p id="barcode-lookup-error" role="status" class="form-error"></p>${actions('Find item')}</form>`);
+  modal(adding?'Scan to add':'Scan to remove',`<p>Point your camera at a product barcode, or type the digits below. Scanning alone won’t change your pantry.</p><div class="barcode-camera"><button type="button" class="button" id="start-barcode-camera">Start camera</button><button type="button" class="button" id="stop-barcode-camera" hidden>Stop camera</button><video id="barcode-preview" aria-label="Barcode camera preview" playsinline muted hidden></video><p class="help-text" id="camera-message" role="status"></p></div><form id="barcode-lookup">${field('Barcode digits',`<input name="code" inputmode="numeric" type="text" maxlength="25" autocomplete="off" required placeholder="e.g. 036000291452">`)}${barcodeFormatField()}<p id="barcode-lookup-error" role="status" class="form-error"></p>${actions('Find item')}</form>`);
   const form=$('#barcode-lookup'),video=$('#barcode-preview'),start=$('#start-barcode-camera'),stop=$('#stop-barcode-camera'),message=$('#camera-message');
   const proceed=code=>{
     if(!$('#modal').open||!form.isConnected)return;
@@ -101,11 +129,11 @@ function barcodeDialog(mode){
       itemForm({name,unit,category,location,packageQuantity,packageUnit,barcode:code,quantity:1},true);
     }else barcodeRemoval(code);
   };
+  const readBarcode=bindBarcodeInput(form,'code',$('#barcode-lookup-error'));
   form.onsubmit=e=>{
     e.preventDefault();
-    const code=barcodeKey(form.elements.code.value);
-    if(!code){$('#barcode-lookup-error').textContent='Check the digits under the UPC or EAN barcode and try again.';return;}
-    proceed(code);
+    const code=readBarcode();
+    if(code)proceed(code);
   };
   start.onclick=async()=>{
     let scan;

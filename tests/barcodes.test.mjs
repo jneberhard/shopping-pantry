@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {barcodeKey,barcodeDefaults,addBarcodeStock,removeBarcodeStock} from '../dist/barcodes.js';
+import {barcodeKey,barcodeCandidates,barcodeDefaults,addBarcodeStock,removeBarcodeStock} from '../dist/barcodes.js';
 import {emptyKitchen,mergeKitchen} from '../dist/sync.js';
 import {kitchenSchema} from '../lib/kitchen-schema.ts';
 import {putAwayPurchases} from '../dist/purchases.js';
@@ -51,4 +51,13 @@ test('ordinary shopping receipts never silently acquire a retail barcode',()=>{
   const {state}=putAwayPurchases(first,'2026-12-21',[{name:'Pesto',location:'Fridge',unit:'jar',quantity:1,key:'pesto'}],()=> 'new');
   assert.equal(state.pantry[0].quantity,2);
   assert.equal(state.pantry[1].barcode,undefined);
+});
+
+test('manual UPC-E uses the camera product key and ambiguous 8-digit codes keep both choices',()=>{
+  assert.deepEqual(barcodeCandidates('04252614'),[{format:'UPC-E',code:barcodeKey('04252614','UPC_E')}]);
+  const both=barcodeCandidates('01234558');
+  assert.deepEqual(both,[{format:'EAN-8',code:barcodeKey('01234558','EAN_8')},{format:'UPC-E',code:barcodeKey('01234558','UPC_E')}]);
+  assert.notEqual(both[0].code,both[1].code);
+  assert.deepEqual(barcodeCandidates('036000291452'),[{format:'GTIN',code}]);
+  assert.deepEqual(barcodeCandidates('00000000'),[]);
 });

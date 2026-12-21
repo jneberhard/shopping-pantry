@@ -13,6 +13,17 @@ export function barcodeKey(input,format=''){
   return sum%10===0?value.padStart(14,'0'):null;
 }
 
+// Manual 8-digit entry may be an EAN-8 or a compressed UPC-E; never guess
+// if the printed digits validate in both formats with different product keys.
+export function barcodeCandidates(input){
+  const value=String(input??'').trim().replace(/[\s-]+/g,'');
+  const standard=barcodeKey(value),compressed=value.length===8?barcodeKey(value,'UPC_E'):null;
+  const candidates=[];
+  if(standard)candidates.push({format:value.length===8?'EAN-8':'GTIN',code:standard});
+  if(compressed&&compressed!==standard)candidates.push({format:'UPC-E',code:compressed});
+  return candidates;
+}
+
 const close=(a,b)=>Math.abs(a-b)<=1e-9;
 const validQuantity=n=>Number.isFinite(n)&&n>0&&n<=1000000;
 const label=s=>typeof s==='string'&&s.trim().length>0&&s.length<=100;

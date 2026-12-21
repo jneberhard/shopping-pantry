@@ -120,7 +120,7 @@ The Shopping list groups meal-plan ingredients and extras by aisle. It uses your
 
 ## Scan pantry barcodes
 
-In **My pantry**, use **Scan to add** or **Scan to remove**. Start the camera and grant permission, or type the UPC/EAN digits manually. Confirm the quantity and storage location on additions. Removals list only pantry entries linked to the scanned code, and you choose the location and amount before confirming. To link existing stock, open the item with **Edit** and enter its retail barcode.
+In **My pantry**, use **Scan to add** or **Scan to remove**. Start the camera and grant permission, or type the UPC/EAN digits manually. If an eight-digit number is valid as both EAN-8 and UPC-E, choose the format or scan it with the camera. Confirm the quantity and storage location on additions. Removals list only pantry entries linked to the scanned code, and you choose the location and amount before confirming. To link existing stock, open the item with **Edit** and enter its retail barcode.
 
 The first time you add a code, enter its product details. The app remembers these in your own kitchen, even if you use up or remove every package. It does not contact an external product catalog or transmit camera frames. A web camera requires a secure origin (HTTPS, or localhost for testing). Apply the additive pantry-barcodes migration before deploying.
 
