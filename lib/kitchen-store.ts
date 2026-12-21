@@ -4,8 +4,8 @@ import type { KitchenState } from './kitchen-schema';
 const include={pantry:{orderBy:{position:'asc'}},recipes:{orderBy:{position:'asc'},include:{ingredients:{orderBy:{position:'asc'}}}},meals:{orderBy:{position:'asc'}},history:{orderBy:{position:'asc'}},extras:{orderBy:{position:'asc'}},checks:true} as const;
 type Loaded=Prisma.HouseholdGetPayload<{include:typeof include}>;
 function snapshot(h:Loaded){
-  return {revision:h.revision,householdId:h.id,name:h.name,state:{version:1 as const,demo:h.demo,
-    pantry:h.pantry.map(({id,name,quantity,unit,category,location,expiry,useSoon,packageQuantity,packageUnit})=>({id,name,quantity,unit,category,location,expiry,useSoon,packageQuantity,packageUnit})),
+  return {revision:h.revision,householdId:h.id,name:h.name,state:{version:1 as const,demo:h.demo,barcodeProducts:h.barcodeProducts,
+    pantry:h.pantry.map(({id,name,quantity,unit,category,location,expiry,useSoon,barcode,packageQuantity,packageUnit})=>({id,name,quantity,unit,category,location,expiry,useSoon,barcode,packageQuantity,packageUnit})),
     recipes:h.recipes.map(({id,name,description,category,minutes,servings,image,steps,ingredients})=>({id,name,description,category,minutes,servings,image,steps,ingredients:ingredients.map(({name,quantity,unit})=>({name,quantity,unit}))})),
     plan:h.meals.map(({id,week,day,slot,recipeId,servings})=>({id,week,day,slot,recipeId,servings})),
     history:h.history.map(({id,recipeId,recipeName,mealId,date,servings,notes,pantryEffect})=>({id,recipeId,recipeName,mealId,date,servings,notes,pantryEffect})),
@@ -22,7 +22,7 @@ export async function saveKitchen(db:PrismaClient,userId:string,revision:number,
   const household=await db.household.findUniqueOrThrow({where:{ownerId:userId},select:{id:true}});
   const householdId=household.id;
   const changed=await db.$transaction(async tx=>{
-    const updated=await tx.household.updateMany({where:{id:householdId,ownerId:userId,revision},data:{revision:{increment:1},demo:state.demo}});
+    const updated=await tx.household.updateMany({where:{id:householdId,ownerId:userId,revision},data:{revision:{increment:1},demo:state.demo,barcodeProducts:state.barcodeProducts}});
     if(updated.count===0)return false;
     // One revision lock and one transaction keep purchases and related records atomic.
     await tx.plannedMeal.deleteMany({where:{householdId}});

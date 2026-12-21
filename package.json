@@ -5,13 +5,20 @@
   "type": "module",
   "packageManager": "pnpm@10.34.0",
   "pnpm": {
-    "onlyBuiltDependencies": ["@prisma/engines", "prisma", "sharp", "esbuild"],
+    "onlyBuiltDependencies": [
+      "@prisma/engines",
+      "prisma",
+      "sharp",
+      "esbuild"
+    ],
     "overrides": {
       "@prisma/config>effect": "3.22.1",
       "foreground-child>cross-spawn": "7.1.1"
     }
   },
-  "engines": { "node": ">=22.12.0" },
+  "engines": {
+    "node": ">=22.12.0"
+  },
   "scripts": {
     "dev": "node scripts/prepare-public.mjs && next dev -p 3001",
     "build": "prisma generate && node scripts/prepare-public.mjs && next build",
@@ -28,6 +35,8 @@
   "dependencies": {
     "@prisma/adapter-pg": "^7.0.0",
     "@prisma/client": "^7.0.0",
+    "@zxing/browser": "0.2.1",
+    "@zxing/library": "0.23.0",
     "better-auth": "^1.4.0",
     "dotenv": "^17.2.0",
     "next": "^16.5.3",
@@ -41,6 +50,7 @@
     "@types/pg": "^8.15.0",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "esbuild": "0.28.2",
     "prisma": "^7.0.0",
     "typescript": "^5.9.0"
   }

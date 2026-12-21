@@ -1,8 +1,8 @@
-export const emptyKitchen=()=>({version:1,demo:false,pantry:[],recipes:[],plan:[],history:[],custom:[],checked:[]});
+export const emptyKitchen=()=>({version:1,demo:false,pantry:[],recipes:[],plan:[],history:[],custom:[],checked:[],barcodeProducts:[]});
 const clone=value=>JSON.parse(JSON.stringify(value));
 function stable(value){if(Array.isArray(value))return value.map(stable);if(value&&typeof value==='object')return Object.fromEntries(Object.keys(value).sort().map(k=>[k,stable(value[k])]));return value;}
 export const equal=(a,b)=>JSON.stringify(stable(a))===JSON.stringify(stable(b));
-const collections=['pantry','recipes','plan','history','custom'];
+const collections=['pantry','recipes','plan','history','custom','barcodeProducts'];
 
 // Merge records changed independently on different devices. A changed/deleted record
 // that was also edited elsewhere always requires an explicit choice.
@@ -24,9 +24,9 @@ export function mergeKitchen(base,local,remote){
     if([...here.items].some(id=>there.items.has(id)))conflicts.push('Meals made on both devices used the same pantry stock.');
   }
   for(const collection of collections){
-    const before=new Map(base[collection].map(r=>[r.id,r]));
-    const here=new Map(local[collection].map(r=>[r.id,r]));
-    const there=new Map(remote[collection].map(r=>[r.id,r]));
+    const before=new Map((base[collection]||[]).map(r=>[r.id,r]));
+    const here=new Map((local[collection]||[]).map(r=>[r.id,r]));
+    const there=new Map((remote[collection]||[]).map(r=>[r.id,r]));
     const rows=[];
     for(const id of new Set([...there.keys(),...here.keys(),...before.keys()])){
       const b=before.get(id),l=here.get(id),r=there.get(id);

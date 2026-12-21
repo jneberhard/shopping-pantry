@@ -21,7 +21,7 @@ export function putAwayPurchases(state,week,rows,makeId=()=>crypto.randomUUID())
     }
     // A shopping row has no known package size. Never assume a new jar
     // (or another package) has the same capacity as an existing one.
-    const existing=pantry.find(item=>matches(item,row)&&item.location===location&&looseStock(item));
+    const existing=pantry.find(item=>matches(item,row)&&item.location===location&&looseStock(item)&&!item.barcode);
     if(existing){
       const total=existing.quantity+quantity;
       if(total>maxStockQuantity)return {error:`${name} would exceed the maximum quantity in ${location}.`};

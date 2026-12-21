@@ -1,7 +1,7 @@
 import {base,stockFor,normalize} from './logic.js';
 const clone=value=>JSON.parse(JSON.stringify(value));
 const round=value=>Number(Math.max(0,value).toFixed(9));
-const sameItem=(a,b)=>normalize(a.name)===normalize(b.name)&&a.unit===b.unit&&(a.packageQuantity||null)===(b.packageQuantity||null)&&(a.packageUnit||null)===(b.packageUnit||null);
+const sameItem=(a,b)=>normalize(a.name)===normalize(b.name)&&a.unit===b.unit&&(a.barcode||null)===(b.barcode||null)&&(a.packageQuantity||null)===(b.packageQuantity||null)&&(a.packageUnit||null)===(b.packageUnit||null);
 
 export function restorePantry(pantry,effect){
   const result=clone(pantry);

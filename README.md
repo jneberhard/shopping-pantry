@@ -114,6 +114,12 @@ Each new cooking record stores its ingredient snapshot and actual deductions. Ed
 
 Open **Use what I have** from Recipes or My pantry to see what you can make now and what needs just one or two ingredients. Suggestions use the recipe's listed servings and skip items past their best-before date. Mark an item **Use soon** in its pantry edit form to prioritize recipes that use it. Apply the additive pantry-use-soon migration before deploying this version.
 
+## Scan pantry barcodes
+
+In **My pantry**, use **Scan to add** or **Scan to remove**. Start the camera and grant permission, or type the UPC/EAN digits manually. Confirm the quantity and storage location on additions. Removals list only pantry entries linked to the scanned code, and you choose the location and amount before confirming. To link existing stock, open the item with **Edit** and enter its retail barcode.
+
+The first time you add a code, enter its product details. The app remembers these in your own kitchen, even if you use up or remove every package. It does not contact an external product catalog or transmit camera frames. A web camera requires a secure origin (HTTPS, or localhost for testing). Apply the additive pantry-barcodes migration before deploying.
+
 ## Google Calendar and Apple Calendar
 
 On the Calendar screen, choose **Connect a calendar** while signed in. Create a private subscription link, then in Google Calendar on the web choose **Other calendars → + → From URL**, paste the link, and add it. Apple Calendar also supports subscription URLs and the `webcal:` link. See [Google's subscription instructions](https://support.google.com/calendar/answer/37100?hl=en).
