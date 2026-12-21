@@ -5,7 +5,7 @@ const include={pantry:{orderBy:{position:'asc'}},recipes:{orderBy:{position:'asc
 type Loaded=Prisma.HouseholdGetPayload<{include:typeof include}>;
 function snapshot(h:Loaded){
   return {revision:h.revision,householdId:h.id,name:h.name,state:{version:1 as const,demo:h.demo,
-    pantry:h.pantry.map(({id,name,quantity,unit,category,location,expiry,packageQuantity,packageUnit})=>({id,name,quantity,unit,category,location,expiry,packageQuantity,packageUnit})),
+    pantry:h.pantry.map(({id,name,quantity,unit,category,location,expiry,useSoon,packageQuantity,packageUnit})=>({id,name,quantity,unit,category,location,expiry,useSoon,packageQuantity,packageUnit})),
     recipes:h.recipes.map(({id,name,description,category,minutes,servings,image,steps,ingredients})=>({id,name,description,category,minutes,servings,image,steps,ingredients:ingredients.map(({name,quantity,unit})=>({name,quantity,unit}))})),
     plan:h.meals.map(({id,week,day,slot,recipeId,servings})=>({id,week,day,slot,recipeId,servings})),
     history:h.history.map(({id,recipeId,recipeName,mealId,date,servings,notes,pantryEffect})=>({id,recipeId,recipeName,mealId,date,servings,notes,pantryEffect})),

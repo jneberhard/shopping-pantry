@@ -1,0 +1,46 @@
+// Run against a running loopback app backed by a disposable, migrated PostgreSQL database.
+// This creates throwaway accounts and never accepts a production app URL.
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+const origin=new URL(process.env.PANTRY_TEST_ORIGIN||'http://127.0.0.1:3001');
+assert.ok(['127.0.0.1','localhost','[::1]'].includes(origin.hostname)&&origin.protocol==='http:','Use a disposable loopback app.');
+const request=(path,{cookie,account,body,method=body===undefined?'GET':'POST'}={})=>fetch(new URL(path,origin),{
+  method,redirect:'manual',headers:{origin:origin.origin,...(cookie?{cookie}:{}),...(account?{'X-Kitchen-Account':account}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body),
+});
+const setup=await (await request('/api/setup')).json();
+assert.equal(setup.configured,true,'Start a test app with its disposable database configured.');
+assert.equal(setup.recovery,false,'Disable email delivery when creating test accounts.');
+async function create(name){
+  const result=await request('/api/auth/sign-up/email',{body:{name,email:`${name}-${randomUUID()}@example.test`,password:randomUUID()}});
+  assert.ok(result.ok,'A test account should be created.');
+  const cookie=result.headers.getSetCookie().map(value=>value.split(';')[0]).join('; ');
+  const {user}=await result.json();
+  return {cookie,account:user.id};
+}
+const [a,b]=await Promise.all([create('kitchen-one'),create('kitchen-two')]);
+assert.notEqual(a.account,b.account);
+const kitchen='/api/kitchen';
+const initial=await (await request(kitchen,a)).json();
+const state={...initial.state,pantry:[{id:'isolation-item',name:'Test lentils',quantity:2,unit:'each',category:'Other',location:'Pantry',expiry:''}]};
+assert.equal((await request(kitchen,{...a,method:'PUT',body:{revision:initial.revision,state}})).status,200);
+const privateKitchen=await (await request(kitchen,a)).json();
+assert.equal(privateKitchen.state.pantry[0].name,'Test lentils');
+const other=await (await request(kitchen,b)).json();
+assert.notEqual(privateKitchen.householdId,other.householdId);
+assert.deepEqual(other.state.pantry,[]);
+assert.equal((await request(kitchen,{...b,account:a.account})).status,412);
+assert.equal((await request(kitchen,{...b,account:a.account,method:'PUT',body:{revision:other.revision,state}})).status,412);
+assert.deepEqual((await (await request(kitchen,b)).json()).state.pantry,[]);
+const subscription='/api/calendar/subscription';
+assert.equal((await request(subscription,{...a,method:'POST',body:{}})).status,200);
+const link=(await (await request(subscription,a)).json()).url;
+assert.ok(link);assert.equal((await fetch(link,{redirect:'manual'})).status,200);
+assert.equal((await (await request(subscription,b)).json()).url,null);
+assert.equal((await request(subscription,{...b,account:a.account,method:'DELETE'})).status,412);
+assert.equal((await fetch(link,{redirect:'manual'})).status,200);
+assert.equal((await request(subscription,{...a,method:'DELETE'})).status,200);
+assert.equal((await fetch(link,{redirect:'manual'})).status,404);
+assert.equal((await request('/api/auth/sign-out',{...a,body:{}})).status,200);
+assert.equal((await request(kitchen,a)).status,401,'Revoked session must not read its kitchen.');
+assert.equal((await request(kitchen,b)).status,200,'Signing out must not affect another account.');
+console.log('Two isolated test accounts, stale-tab request checks, calendar link revocation and sign-out passed.');

@@ -48,23 +48,24 @@ export function mergeKitchen(base,local,remote){
 export class KitchenSync {
   constructor({fetcher=globalThis.fetch.bind(globalThis),storage=globalThis.localStorage,onState=()=>{},onStatus=()=>{},onUser=()=>{}}={}){
     Object.assign(this,{fetcher,storage,onState,onStatus,onUser});
-    this.user=null;this.configured=false;this.recovery=false;this.status='checking';this.local=emptyKitchen();this.base=emptyKitchen();this.revision=0;this.dirty=false;this.busy=false;this.generation=0;this.conflict=null;
+    this.user=null;this.configured=false;this.recovery=false;this.status='checking';this.local=emptyKitchen();this.base=emptyKitchen();this.revision=0;this.dirty=false;this.busy=false;this.generation=0;this.conflict=null;this.signingOut=false;
   }
   notify(status){this.status=status;this.onStatus(status,this);}
   cacheKey(){return 'pantry-table-account-'+this.user.id;}
   persist(){if(!this.user)return;try{this.storage.setItem(this.cacheKey(),JSON.stringify({state:this.local,base:this.base,revision:this.revision}));}catch{this.storageFailed=true;}}
   async request(url,options={}){return this.fetcher(url,{...options,credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(20000)});}
   async start(){
+    if(this.signingOut)return;
     const generation=++this.generation;
     try{
       const setupResponse=await this.request('/api/setup');if(!setupResponse.ok)throw Error();
       const setup=await setupResponse.json();if(generation!==this.generation)return;
-      this.configured=setup.configured;this.recovery=setup.recovery;
+      this.configured=setup.configured;this.recovery=setup.recovery;this.verification=setup.verification;
       if(!setup.configured){this.notify('setup');return;}
       const response=await this.request('/api/auth/get-session');if(!response.ok)throw Error();
       const session=await response.json();if(generation!==this.generation)return;
-      this.user=session?.user||null;this.onUser(this.user);
-      if(!this.user){this.notify('guest');return;}
+      if(!session?.user){this.leaveAccount();return;}
+      this.user=session.user;this.storageFailed=false;this.onUser(this.user);
       this.base=emptyKitchen();this.local=emptyKitchen();this.revision=0;this.conflict=null;
       try{const cached=JSON.parse(this.storage.getItem(this.cacheKey()));if(cached?.state?.version===1&&cached?.base?.version===1&&Number.isInteger(cached.revision)){this.local=cached.state;this.base=cached.base;this.revision=cached.revision;}}catch{}
       this.dirty=!equal(this.local,this.base);this.onState(clone(this.local));this.notify('loading');
@@ -72,7 +73,7 @@ export class KitchenSync {
     }catch{if(generation===this.generation)this.notify(this.user?'offline':'unavailable');}
   }
   setLocal(state){
-    if(!this.user)return;
+    if(!this.user||this.signingOut)return;
     this.local=clone(state);this.dirty=!equal(this.local,this.base);this.persist();
     if(this.conflict){this.notify('conflict');return;}
     this.notify(this.dirty?'pending':'synced');
@@ -85,14 +86,15 @@ export class KitchenSync {
     this.persist();this.onState(clone(this.local));return true;
   }
   async sync(){
-    if(!this.user||this.busy||this.conflict)return;
+    if(!this.user||this.busy||this.conflict||this.signingOut)return;
     this.busy=true;const generation=this.generation;let retry=false;
     try{
-      const sent=clone(this.local),wasDirty=this.dirty;
+      const sent=clone(this.local),wasDirty=this.dirty,accountId=this.user.id;
       this.notify('syncing');
-      const response=await this.request('/api/kitchen',wasDirty?{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:this.revision,state:sent})}:{});
+      const response=await this.request('/api/kitchen',wasDirty?{method:'PUT',headers:{'Content-Type':'application/json','X-Kitchen-Account':accountId},body:JSON.stringify({revision:this.revision,state:sent})}:{headers:{'X-Kitchen-Account':accountId}});
       if(generation!==this.generation)return;
       if(response.status===401){this.notify('reauth');return;}
+      if(response.status===412){this.leaveAccount();await this.start();return;}
       if(response.status===400||response.status===413){this.notify('invalid');return;}
       if(!response.ok&&response.status!==409)throw Error();
       const remote=await response.json();if(generation!==this.generation)return;
@@ -100,7 +102,7 @@ export class KitchenSync {
       if(!this.reconcile(remote,wasDirty&&response.ok?sent:this.base))return;
       this.notify(this.dirty?'pending':'synced');retry=this.dirty;
     }catch{if(generation===this.generation)this.notify('offline');}
-    finally{this.busy=false;if(retry){clearTimeout(this.timer);this.timer=setTimeout(()=>this.sync(),500);}}
+    finally{this.busy=false;if(retry||generation!==this.generation&&this.user){clearTimeout(this.timer);this.timer=setTimeout(()=>this.sync(),500);}}
   }
   resolveConflict(choice){
     if(!this.conflict)return;
@@ -110,9 +112,32 @@ export class KitchenSync {
     this.base=clone(remote.state);this.revision=remote.revision;this.conflict=null;this.dirty=!equal(this.local,this.base);
     this.persist();this.onState(clone(this.local));this.notify(this.dirty?'pending':'synced');this.sync();
   }
-  async signOut(){
-    if(this.dirty||this.busy||this.conflict)throw new Error('Wait for syncing to finish, or resolve the conflict, before signing out.');
-    const response=await this.request('/api/auth/sign-out',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});if(!response.ok)throw new Error('Could not sign out. Please try again.');
-    ++this.generation;clearTimeout(this.timer);this.user=null;this.conflict=null;this.onUser(null);this.notify('guest');
+  leaveAccount(){
+    ++this.generation;clearTimeout(this.timer);
+    this.user=null;this.conflict=null;this.local=emptyKitchen();this.base=emptyKitchen();this.revision=0;this.dirty=false;this.storageFailed=false;
+    this.onUser(null);this.notify('guest');
+  }
+  hasUnsyncedChanges(){
+    if(this.dirty||this.conflict||this.storageFailed)return true;
+    if(!this.user)return false;
+    try{const cached=JSON.parse(this.storage.getItem(this.cacheKey()));return Boolean(cached&&!equal(cached.state,cached.base));}catch{return true;}
+  }
+  async signOut({clearDevice=false,discardUnsynced=false}={}){
+    if(this.signingOut||this.busy)throw new Error('Wait for syncing to finish, then try again.');
+    if(this.hasUnsyncedChanges()&&!(clearDevice&&discardUnsynced))throw new Error('Changes have not synced. Wait for sync, or back up your kitchen before clearing this device.');
+    const accountId=this.user?.id;
+    if(!accountId)throw new Error('You are already signed out.');
+    const key=this.cacheKey();
+    this.signingOut=true;
+    try{
+      const response=await this.request('/api/auth/sign-out',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+      if(!response.ok)throw new Error('Could not sign out. Please try again.');
+      let cleared=clearDevice;
+      if(clearDevice)for(const cache of [key,'pantry-table-v1'])try{this.storage.removeItem(cache);}catch{cleared=false;}
+      // Tell other tabs to drop this account from memory, even if there was no saved cache.
+      try{this.storage.setItem('pantry-table-session-event',JSON.stringify({accountId,clearDevice,when:Date.now()}));}catch{}
+      this.leaveAccount();
+      return {cleared};
+    }finally{this.signingOut=false;}
   }
 }

@@ -6,8 +6,8 @@ const quantity=z.number().finite().min(0).max(1000000);
 const servings=z.number().int().min(1).max(100);
 const day=z.iso.date();
 const week=day.refine(d=>new Date(d+'T12:00:00Z').getUTCDay()===1,'Week must start on Monday.');
-const ingredient=z.object({name:label,quantity:quantity.gt(0),unit});
-const pantryItem=z.object({id,name:label,quantity,unit,category:label,location:z.enum(['Pantry','Fridge','Freezer','Counter']),expiry:z.union([day,z.literal('')]),packageQuantity:quantity.gt(0).nullish(),packageUnit:z.enum(['g','kg','oz','lb','ml','l','tsp','tbsp','cup']).nullish()}).refine(p=>(p.packageQuantity==null)===(p.packageUnit==null)&&(!p.packageQuantity||['can','jar','bottle','bag','box','package'].includes(p.unit)),'Enter a size and measurement unit for each package.');
+const ingredient=z.object({name:label,quantity,unit});
+const pantryItem=z.object({id,name:label,quantity,unit,category:label,location:z.enum(['Pantry','Fridge','Freezer','Counter']),expiry:z.union([day,z.literal('')]),useSoon:z.boolean().optional(),packageQuantity:quantity.gt(0).nullish(),packageUnit:z.enum(['g','kg','oz','lb','ml','l','tsp','tbsp','cup']).nullish()}).refine(p=>(p.packageQuantity==null)===(p.packageUnit==null)&&(!p.packageQuantity||['can','jar','bottle','bag','box','package'].includes(p.unit)),'Enter a size and measurement unit for each package.');
 const pantryEffect=z.object({ingredients:z.array(ingredient).min(1).max(100),recipeServings:servings,deductions:z.array(z.object({item:pantryItem,quantity:quantity.gt(0)})).max(1000)}).refine(effect=>new Set(effect.deductions.map(d=>d.item.id)).size===effect.deductions.length&&effect.deductions.every(d=>d.quantity<=d.item.quantity+1e-8),'Pantry deductions must match the recorded available stock.');
 export const kitchenSchema=z.object({
   version:z.literal(1), demo:z.boolean().default(false),

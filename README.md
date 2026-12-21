@@ -59,6 +59,8 @@ The initial SQL migration is checked in under `prisma/migrations`. `db:migrate` 
 | `BETTER_AUTH_URL` | Your exact deployed origin, e.g. `https://your-app.vercel.app` |
 | `RESEND_API_KEY` | Optional; enables password recovery with the sender below |
 | `AUTH_EMAIL_FROM` | Optional; a verified sender such as `Pantry & Table <accounts@your-domain.com>` |
+| `AUTH_VERIFY_EMAIL` | Set to `true` with a working mail sender to send address-verification emails |
+| `AUTH_REQUIRE_VERIFIED_EMAIL` | Optional; set to `true` after testing verification delivery to require verification on new sign-ins |
 
 4. Apply migrations to the production Neon database once using `pnpm db:migrate` from a trusted terminal configured for that database. Builds intentionally do not run database migrations automatically.
 5. Deploy/redeploy after changing environment variables. Use the same deployed origin on both devices and sign into the same account. The app refreshes while visible approximately every 15 seconds and when a tab regains focus or a connection returns.
@@ -71,15 +73,17 @@ Use a separate Neon branch/database and secret for development and preview deplo
 - Accounts, sessions, pantry records, recipes, recipe ingredients, plans, shopping extras, checks, and cooking history are relational Prisma models. Cooking history retains a recipe's name after recipe deletion.
 - Each account owns one private kitchen in this version. Multiple people sharing a household through invitations is a later feature.
 - Better Auth handles password hashing and secure session cookies. Database-backed auth rate limiting works across server instances.
-- Account caches use separate browser-storage keys. Signing into an account does not silently import the guest kitchen.
+- Account caches use separate browser-storage keys. Signing into an account does not silently import the guest kitchen. **Your kitchen → Sign out and clear this device** clears the signed-in account cache and guest kitchen; it leaves the synced kitchen intact. If changes are unsynced, download a backup or wait for sync before clearing.
 - Signed-in edits save locally first, then sync. The complete kitchen is validated and written in one transaction with an optimistic revision check. Independent record edits merge; edits to the same record pause for an explicit choice with both backups available.
 - Offline edits retry while the app is open. Opening the app from scratch without any network is not supported yet; an offline service worker is a separate step. A cleared browser cache can remove changes that have not reached the database.
 - Sync currently replaces the household's records atomically per revision. This is suitable for the initial bounded kitchen dataset; incremental per-record writes can replace it as usage grows.
-- Email ownership verification and self-service account deletion are not implemented yet. Configure recovery before onboarding users, and add those account lifecycle features before a public app-store launch.
+- Self-service account deletion is not implemented yet. Configure and test recovery and email verification before onboarding users.
 
-## Password recovery
+## Email verification and password recovery
 
 Set `RESEND_API_KEY` and `AUTH_EMAIL_FROM` with a verified Resend sender to enable the “Forgot your password?” link. This sends the reset link to the account email, opens a password-reset form, and revokes existing sessions after reset. Without these values, the app hides the recovery link. See [Better Auth email/password](https://better-auth.com/docs/authentication/email-password) and [Resend email API](https://resend.com/docs/api-reference/emails/send-email).
+
+Set `AUTH_VERIFY_EMAIL=true` to send confirmation links for new accounts and to offer a verification link in **Your kitchen** for existing users. Verification and recovery are disabled when either mail credential is absent. Test both forms against an inbox you control before enabling strict verification. `AUTH_REQUIRE_VERIFIED_EMAIL=true` blocks new sign-ins until the account email is verified; it does not terminate existing sessions. No database migration is needed for these account settings.
 
 ## Checks
 
@@ -90,7 +94,7 @@ pnpm test
 pnpm build
 ```
 
-Tests cover ingredient quantities and conversions, validation boundaries, invalid recipe references, private cache scoping, conflict handling, concurrent saves, and offline persistence. A real Neon connection and two signed-in browsers are still required for live integration verification. `pnpm db:studio` opens Prisma Studio against the configured database.
+Tests cover ingredient quantities and conversions, validation boundaries, invalid recipe references, private cache scoping, conflict handling, concurrent saves, and offline persistence. Run `node scripts/test-account-isolation.mjs` with `PANTRY_TEST_ORIGIN` pointing at a running loopback app backed by a disposable migrated PostgreSQL database with mail disabled. It creates two throwaway accounts and checks kitchen separation, stale-tab requests, calendar link revocation, and session revocation. Production mail delivery still needs a real sender smoke test. `pnpm db:studio` opens Prisma Studio against the configured database.
 
 Browser source remains under `dist/` from the original prototype. `scripts/prepare-public.mjs` copies it into Next.js static assets before development and builds. Restart `pnpm dev` after changing these browser source files. The original standalone `server.mjs` is no longer the application server.
 
@@ -100,9 +104,15 @@ Sample photography is served from Unsplash; fonts and photos need a network conn
 
 Pantry quantities support cans, jars, bottles, bags, boxes, packages, cloves, slices, individual items, pounds, ounces, grams, kilograms, and volume units. Packaged items can include an optional size (for example, two 400 g cans). Recipe calculations use that size to convert package quantities to weight or volume. Without a size, a can remains a can and is not assumed to contain a particular weight. Apply the pantry-packages migration for these fields.
 
-The meal planner and calendar day details have a **Meal made** checkbox. Checking it opens a cooking record with a preview of pantry deductions for the servings made. Saving records the meal and subtracts compatible pantry quantities, converting units such as kilograms to grams. Fully consumed items are removed; missing stock is reported and quantities never go negative. Made meals are excluded from the shopping calculation.
+Choose **Mark as cooked** on a planned meal or from a recipe, or **Log a cooked meal** in Calendar. Confirm the cook date, servings, and what you actually used. Enter zero to skip an ingredient. Scheduling a meal does not deduct stock. Confirming a cook deducts only compatible amounts you have; the preview shows what's missing. Made meals are excluded from the shopping calculation.
 
-Each new cooking record stores its ingredient snapshot and actual deductions. Editing notes or the date never deducts again. Changing servings recalculates its effect; unchecking the meal or deleting its cooking record restores the deducted quantities. Earlier records have no deduction data and are not applied retroactively; their edit form offers an explicit option to update the pantry. Apply the additive cooking-pantry migration before deploying this version.
+In **Calendar → Meals you’ve cooked**, each recipe shows its most recent cooking date and how many times it was made. Sort the summary newest or oldest first. Individual entries remain visible in the calendar and the recent cooking log.
+
+Each new cooking record stores its ingredient snapshot and actual deductions. Editing notes or the date never deducts again; changing servings or correcting ingredient amounts recalculates the effect. Undo restores the quantities deducted. Earlier records without deduction data aren't applied retroactively; their edit form offers an explicit option to update the pantry.
+
+## Use what I have
+
+Open **Use what I have** from Recipes or My pantry to see what you can make now and what needs just one or two ingredients. Suggestions use the recipe's listed servings and skip items past their best-before date. Mark an item **Use soon** in its pantry edit form to prioritize recipes that use it. Apply the additive pantry-use-soon migration before deploying this version.
 
 ## Google Calendar and Apple Calendar
 

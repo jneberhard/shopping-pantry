@@ -7,3 +7,5 @@
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}@media print{.sidebar,.topbar,footer,.page-heading .heading-actions,.toolbar,.shopping-note,#toast,.remove-extra{display:none!important}.workspace{margin:0;padding:0}main{padding:0;background:white}.shopping-layout{display:block}.grocery-item{break-inside:avoid}body{background:white}.grocery-item.checked{display:none}}
 
 .purchase-row{min-width:0;margin:16px 0;padding:12px 14px 15px;border:1px solid var(--line);border-radius:8px}.purchase-row legend{padding:0 5px;font-weight:650;overflow-wrap:anywhere}.purchase-row p{margin:0 0 10px}.purchase-error{color:#913c28}.purchase-actions{flex-wrap:wrap}@media(max-width:380px){.purchase-row .form-grid{grid-template-columns:minmax(0,1fr)}}
+
+.recommend-stock{display:grid;justify-items:start;gap:4px;min-width:0}.recommend-stock .availability{white-space:normal;max-width:100%;overflow-wrap:anywhere}.recommend-stock small{color:#506a3e;font-weight:600;overflow-wrap:anywhere}

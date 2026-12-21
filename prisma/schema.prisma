@@ -103,6 +103,7 @@ model PantryItem {
   category    String
   location    String
   expiry      String @default("")
+  useSoon     Boolean @default(false)
   packageQuantity Float?
   packageUnit String?
   position    Int
