@@ -1,3 +1,4 @@
+import {aisleKeys} from './grocery-aisles.js';
 import {normalize} from './logic.js';
 
 export const storageLocations=['Pantry','Fridge','Freezer','Counter'];
@@ -27,7 +28,7 @@ export function putAwayPurchases(state,week,rows,makeId=()=>crypto.randomUUID())
       if(total>maxStockQuantity)return {error:`${name} would exceed the maximum quantity in ${location}.`};
       existing.quantity=total;
     }else{
-      pantry.push({id:makeId(),name,unit,quantity,category:'Other',location,expiry:''});
+      pantry.push({id:makeId(),name,unit,quantity,category:aisleKeys.includes(row.category)?row.category:'Other',location,expiry:''});
     }
     keys.add(week+'|'+key);
     if(row.manual)extraIds.add(row.id);

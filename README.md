@@ -114,6 +114,10 @@ Each new cooking record stores its ingredient snapshot and actual deductions. Ed
 
 Open **Use what I have** from Recipes or My pantry to see what you can make now and what needs just one or two ingredients. Suggestions use the recipe's listed servings and skip items past their best-before date. Mark an item **Use soon** in its pantry edit form to prioritize recipes that use it. Apply the additive pantry-use-soon migration before deploying this version.
 
+## Shop by grocery aisle
+
+The Shopping list groups meal-plan ingredients and extras by aisle. It uses your pantry categories where possible, and recognizes common grocery items without requiring you to categorize each one. Choose an aisle explicitly when adding an extra if you want to override the suggestion. Checked items still use **Put checked items away**. The aisle headings also appear in print. Apply the additive grocery-aisles migration before deploying.
+
 ## Scan pantry barcodes
 
 In **My pantry**, use **Scan to add** or **Scan to remove**. Start the camera and grant permission, or type the UPC/EAN digits manually. Confirm the quantity and storage location on additions. Removals list only pantry entries linked to the scanned code, and you choose the location and amount before confirming. To link existing stock, open the item with **Edit** and enter its retail barcode.

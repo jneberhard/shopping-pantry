@@ -186,6 +186,7 @@ model ShoppingExtra {
   week        String
   quantity    Float
   unit        String
+  category    String?
   position    Int
   @@id([householdId,id])
   @@unique([householdId,key])

@@ -11,3 +11,5 @@
 .recommend-stock{display:grid;justify-items:start;gap:4px;min-width:0}.recommend-stock .availability{white-space:normal;max-width:100%;overflow-wrap:anywhere}.recommend-stock small{color:#506a3e;font-weight:600;overflow-wrap:anywhere}
 
 .barcode-camera{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}.barcode-camera video{width:100%;max-height:220px;object-fit:contain;border-radius:8px;background:#263329}.barcode-camera .help-text{flex-basis:100%;margin:0}.barcode-camera [hidden]{display:none}#item-error:empty,#barcode-lookup-error:empty,#removal-error:empty{display:none}
+
+.grocery-aisle h3{margin:0;padding:12px 18px;background:#eef3e9;color:#254c3b;font:700 14px 'DM Sans',sans-serif;border-top:1px solid var(--line)}.grocery-aisle .grocery-item:last-child{border-bottom:0}@media print{.grocery-aisle h3{color:#222;background:transparent;break-after:avoid}.grocery-item{break-inside:avoid}}

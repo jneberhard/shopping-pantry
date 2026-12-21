@@ -9,7 +9,7 @@ function snapshot(h:Loaded){
     recipes:h.recipes.map(({id,name,description,category,minutes,servings,image,steps,ingredients})=>({id,name,description,category,minutes,servings,image,steps,ingredients:ingredients.map(({name,quantity,unit})=>({name,quantity,unit}))})),
     plan:h.meals.map(({id,week,day,slot,recipeId,servings})=>({id,week,day,slot,recipeId,servings})),
     history:h.history.map(({id,recipeId,recipeName,mealId,date,servings,notes,pantryEffect})=>({id,recipeId,recipeName,mealId,date,servings,notes,pantryEffect})),
-    custom:h.extras.map(({id,key,name,week,quantity,unit})=>({id,key,name,week,quantity,unit,manual:true as const})),
+    custom:h.extras.map(({id,key,name,week,quantity,unit,category})=>({id,key,name,week,quantity,unit,category,manual:true as const})),
     checked:h.checks.map(c=>c.key),
   }};
 }
