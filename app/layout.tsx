@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 export const metadata: Metadata = {
-  title: 'Pantry & Table — Your kitchen, connected',
+  title: 'Stock & Simmer — Your kitchen, connected',
   description: 'Pantry, recipes, meal plans, shopping lists, and cooking history. Together in one kitchen.',
   manifest: '/manifest.webmanifest', icons: {icon:'/icon.svg'},
 };

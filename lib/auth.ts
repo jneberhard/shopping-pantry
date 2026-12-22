@@ -19,11 +19,11 @@ async function sendAccountEmail(email:string,subject:string,text:string) {
 }
 function queueAccountEmail(email:string,subject:string,text:string) {
   // Keep delivery failures and send-time differences out of the auth response.
-  after(async()=>{try{await sendAccountEmail(email,subject,text);}catch{console.error('Pantry & Table account email delivery failed.');}});
+  after(async()=>{try{await sendAccountEmail(email,subject,text);}catch{console.error('Stock & Simmer account email delivery failed.');}});
 }
 function createAuth() {
   return betterAuth({
-    appName:'Pantry & Table',
+    appName:'Stock & Simmer',
     secret:process.env.BETTER_AUTH_SECRET,
     baseURL:process.env.BETTER_AUTH_URL,
     trustedOrigins:[new URL(process.env.BETTER_AUTH_URL!).origin],
@@ -33,13 +33,13 @@ function createAuth() {
       revokeSessionsOnPasswordReset:true,resetPasswordTokenExpiresIn:60*30,
       requireEmailVerification:verificationRequired(),
       ...(recoveryConfigured()?{sendResetPassword:async({user,url}:{user:{email:string};url:string})=>{
-        queueAccountEmail(user.email,'Reset your Pantry & Table password',`Reset your password using this link:\n${url}\n\nIf you did not request this, you can ignore this email.`);
+        queueAccountEmail(user.email,'Reset your Stock & Simmer password',`Reset your password using this link:\n${url}\n\nIf you did not request this, you can ignore this email.`);
       }}:{}),
     },
     ...(verificationConfigured()?{emailVerification:{
       sendOnSignUp:true, expiresIn:60*60, autoSignInAfterVerification:false,
       sendVerificationEmail:async({user,url}:{user:{email:string};url:string})=>{
-        queueAccountEmail(user.email,'Verify your Pantry & Table email',`Confirm your email address using this link:\n${url}\n\nIf you did not create this account, you can ignore this email.`);
+        queueAccountEmail(user.email,'Verify your Stock & Simmer email',`Confirm your email address using this link:\n${url}\n\nIf you did not create this account, you can ignore this email.`);
       },
     }}:{}),
     session:{expiresIn:60*60*24*30,updateAge:60*60*24},

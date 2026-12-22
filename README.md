@@ -1,4 +1,4 @@
-# Pantry & Table
+# Stock & Simmer
 
 A responsive kitchen app with pantry audits, recipes, weekly meal plans, a calendar, cooking history, and a shopping list calculated from missing ingredients.
 
@@ -58,7 +58,7 @@ The initial SQL migration is checked in under `prisma/migrations`. `db:migrate` 
 | `BETTER_AUTH_SECRET` | A generated secret of at least 32 characters |
 | `BETTER_AUTH_URL` | Your exact deployed origin, e.g. `https://your-app.vercel.app` |
 | `RESEND_API_KEY` | Optional; enables password recovery with the sender below |
-| `AUTH_EMAIL_FROM` | Optional; a verified sender such as `Pantry & Table <accounts@your-domain.com>` |
+| `AUTH_EMAIL_FROM` | Optional; a verified sender such as `Stock & Simmer <accounts@your-domain.com>` |
 | `AUTH_VERIFY_EMAIL` | Set to `true` with a working mail sender to send address-verification emails |
 | `AUTH_REQUIRE_VERIFIED_EMAIL` | Optional; set to `true` after testing verification delivery to require verification on new sign-ins |
 

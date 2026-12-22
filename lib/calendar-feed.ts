@@ -14,10 +14,10 @@ function dateFor(week:string,offset:number){const day=new Date(week+'T12:00:00Z'
 type FeedKitchen={id:string;revision:number;updatedAt:Date;meals:{id:string;week:string;day:number;slot:string;servings:number;recipe:{name:string}}[];history:{mealId:string|null;date:string}[]};
 export function calendarFeed(kitchen:FeedKitchen){
   const stamp=kitchen.updatedAt.toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');
-  const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Pantry and Table//Meal Planner//EN','CALSCALE:GREGORIAN','METHOD:PUBLISH','X-WR-CALNAME:Pantry & Table meals'];
+  const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Stock and Simmer//Meal Planner//EN','CALSCALE:GREGORIAN','METHOD:PUBLISH','X-WR-CALNAME:Stock & Simmer meals'];
   for(const meal of kitchen.meals){
     const made=kitchen.history.find(h=>h.mealId===meal.id);
-    lines.push('BEGIN:VEVENT',`UID:${kitchen.id}.${meal.id}@pantry-table`,`DTSTAMP:${stamp}`,`LAST-MODIFIED:${stamp}`,`SEQUENCE:${kitchen.revision}`,`DTSTART;VALUE=DATE:${dateFor(meal.week,meal.day)}`,`DTEND;VALUE=DATE:${dateFor(meal.week,meal.day+1)}`,`SUMMARY:${escapeText(`${made?'✓ Made · ':''}${meal.slot}: ${meal.recipe.name}`)}`,`DESCRIPTION:${escapeText(`${meal.servings} servings. ${made?'Made on '+made.date+'. ':''}Manage this meal in Pantry & Table.`)}`,'STATUS:CONFIRMED','TRANSP:TRANSPARENT','END:VEVENT');
+    lines.push('BEGIN:VEVENT',`UID:${kitchen.id}.${meal.id}@pantry-table`,`DTSTAMP:${stamp}`,`LAST-MODIFIED:${stamp}`,`SEQUENCE:${kitchen.revision}`,`DTSTART;VALUE=DATE:${dateFor(meal.week,meal.day)}`,`DTEND;VALUE=DATE:${dateFor(meal.week,meal.day+1)}`,`SUMMARY:${escapeText(`${made?'✓ Made · ':''}${meal.slot}: ${meal.recipe.name}`)}`,`DESCRIPTION:${escapeText(`${meal.servings} servings. ${made?'Made on '+made.date+'. ':''}Manage this meal in Stock & Simmer.`)}`,'STATUS:CONFIRMED','TRANSP:TRANSPARENT','END:VEVENT');
   }
   lines.push('END:VCALENDAR');return lines.map(fold).join('\r\n')+'\r\n';
 }
