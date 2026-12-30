@@ -13,7 +13,8 @@
     ],
     "overrides": {
       "@prisma/config>effect": "3.22.1",
-      "foreground-child>cross-spawn": "7.1.1"
+      "foreground-child>cross-spawn": "7.1.1",
+      "prisma>mysql2": "3.25.0"
     }
   },
   "engines": {
