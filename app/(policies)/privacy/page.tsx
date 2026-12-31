@@ -10,7 +10,7 @@ export default function PrivacyPage() {
 
       <h2>Information we use</h2>
       <p>When you create an account, we store your name, email address, and a hash of your password. Signed-in kitchens store the pantry, recipes, meal plans, shopping items, cooking notes, and products you choose to save. The sign-in system uses a session cookie, IP address, and browser information to manage sessions and limit abusive requests.</p>
-      <p>Guest kitchens are stored in the current browser. When you sign in, the app keeps a local copy of your kitchen for syncing and pending changes. Barcode scanning uses the camera with your permission. The app processes camera frames on your device and saves barcode details only when you choose to include them in your kitchen.</p>
+      <p>Guest kitchens are stored in the current browser. When you sign in, the app keeps a local copy of your kitchen to open your shopping list offline and save changes until they can sync. Barcode scanning uses the camera with your permission. The app processes camera frames on your device and saves barcode details only when you choose to include them in your kitchen.</p>
 
       <h2>Service providers and calendar sharing</h2>
       <p>Vercel hosts the site and Neon hosts the account and kitchen database. When account emails are enabled, Resend delivers verification and password reset emails. The site also requests fonts from Google Fonts and sample images from Unsplash. These requests expose ordinary connection information, such as your IP address, to those providers.</p>

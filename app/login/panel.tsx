@@ -39,6 +39,7 @@ export default function AccountPanel({configured,recovery,verifyBeforeSignIn}:{c
       if(mode==='forgot'){setNotice('If an account matches this email, a reset link is on its way.');return;}
       if(mode==='reset'){setResetToken('');setShowPassword(false);setMode('signin');setNotice('Password updated. Sign in with your new password.');return;}
       if(mode==='signup'&&verifyBeforeSignIn){setMode('signin');setShowPassword(false);setNotice('Check your inbox to verify your email before signing in.');return;}
+      try{localStorage.removeItem('pantry-table-offline-session');}catch{}
       location.assign('/');
     }catch{setError('We could not connect. Check your internet connection and try again.');}
     finally{setBusy(false);}

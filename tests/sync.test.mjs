@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {emptyKitchen,mergeKitchen,KitchenSync} from '../dist/sync.js';
+import {offlineSessionKey} from '../dist/shopping-offline.js';
 const item=(id,quantity=1)=>({id,name:id,quantity,unit:'each',category:'Other',location:'Pantry',expiry:''});
 test('changes to different records merge without losing either device',()=>{const base=emptyKitchen();base.pantry=[item('a'),item('b')];const local=structuredClone(base),remote=structuredClone(base);local.pantry[0].quantity=3;remote.pantry[1].quantity=4;const result=mergeKitchen(base,local,remote);assert.deepEqual(result.conflicts,[]);assert.equal(result.state.pantry.find(r=>r.id==='a').quantity,3);assert.equal(result.state.pantry.find(r=>r.id==='b').quantity,4);});
 test('concurrent edits to same ingredient pause for a user choice',()=>{const base=emptyKitchen();base.pantry=[item('a')];const local=structuredClone(base),remote=structuredClone(base);local.pantry[0].quantity=2;remote.pantry[0].quantity=5;assert.equal(mergeKitchen(base,local,remote).conflicts.length,1);});
@@ -8,7 +9,11 @@ test('deleting an item conflicts with editing it elsewhere',()=>{const base=empt
 test('different shopping checks merge and local unchecks are preserved',()=>{const base=emptyKitchen();base.checked=['old'];const local=structuredClone(base),remote=structuredClone(base);local.checked=['local'];remote.checked=['old','remote'];assert.deepEqual(new Set(mergeKitchen(base,local,remote).state.checked),new Set(['local','remote']));});
 test('same slot with different new meal IDs requires a choice',()=>{const base=emptyKitchen();base.recipes=[{id:'r'}];const local=structuredClone(base),remote=structuredClone(base);const meal={recipeId:'r',week:'2026-11-16',day:0,slot:'Dinner'};local.plan=[{id:'a',...meal}];remote.plan=[{id:'b',...meal}];assert.equal(mergeKitchen(base,local,remote).conflicts.length,1);});
 const response=(status,value)=>({ok:status>=200&&status<300,status,json:async()=>structuredClone(value)});
-const memory=()=>{const data=new Map();return {getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v)};};
+const memory=()=>{
+  const data=new Map();
+  return {getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k),
+    key:index=>[...data.keys()][index]??null,get length(){return data.size;}};
+};
 test('private cache is scoped to signed-in user; guest data is not uploaded',async()=>{const requests=[];const sync=new KitchenSync({storage:memory(),fetcher:async(url,options)=>{requests.push([url,options]);if(url==='/api/setup')return response(200,{configured:true});if(url.includes('get-session'))return response(200,{user:{id:'user-a'}});return response(200,{revision:0,state:emptyKitchen()});}});await sync.start();assert.ok(requests.every(([,opts])=>opts.method!=='PUT'));assert.equal(sync.cacheKey(),'pantry-table-account-user-a');});
 test('edits made during an in-flight save remain pending',async()=>{const base=emptyKitchen();let complete;const sync=new KitchenSync({storage:memory(),fetcher:()=>new Promise(resolve=>{complete=resolve;})});sync.user={id:'a'};sync.base=base;sync.local=structuredClone(base);sync.local.pantry=[item('a',2)];sync.dirty=true;const running=sync.sync();const sent=structuredClone(sync.local);sync.setLocal({...sent,pantry:[item('a',3)]});complete(response(200,{revision:1,state:sent}));await running;clearTimeout(sync.timer);assert.equal(sync.local.pantry[0].quantity,3);assert.equal(sync.dirty,true);assert.equal(sync.revision,1);});
 test('a stale revision merges remote changes, then retries instead of overwriting',async()=>{const base=emptyKitchen();base.pantry=[item('a'),item('b')];const local=structuredClone(base),remote=structuredClone(base);local.pantry[0].quantity=2;remote.pantry[1].quantity=3;const sync=new KitchenSync({storage:memory(),fetcher:async()=>response(409,{revision:2,state:remote})});sync.user={id:'a'};sync.base=base;sync.local=local;sync.dirty=true;await sync.sync();clearTimeout(sync.timer);assert.equal(sync.local.pantry.find(p=>p.id==='b').quantity,3);assert.equal(sync.local.pantry.find(p=>p.id==='a').quantity,2);assert.equal(sync.revision,2);assert.equal(sync.dirty,true);});
@@ -56,4 +61,90 @@ test('a browser tab whose session changed never uploads its old kitchen to the n
   assert.equal(sync.user.id,'two');assert.deepEqual(sync.local,emptyKitchen());
   assert.equal(calls[0].options.headers['X-Kitchen-Account'],'one');
   assert.equal(calls.filter(c=>c.options.method==='PUT').length,1);
+});
+
+test('cold offline startup restores only the last verified account and expires its access',async()=>{
+  const storage=memory(),user={id:'a'};
+  const state={...emptyKitchen(),pantry:[item('a')]};
+  const online=new KitchenSync({storage,fetcher:async url=>{
+    if(url==='/api/setup')return response(200,{configured:true});
+    if(url.includes('get-session'))return response(200,{user,session:{expiresAt:new Date(Date.now()+60000).toISOString()}});
+    return response(200,{revision:1,state});
+  }});
+  await online.start();
+  storage.setItem('pantry-table-account-b',JSON.stringify({state:{...emptyKitchen(),pantry:[item('b')]},base:emptyKitchen(),revision:0}));
+  const offline=new KitchenSync({storage,fetcher:async()=>{throw Error('offline');}});
+  await offline.start({allowOffline:true});
+  assert.equal(offline.status,'offline');
+  assert.deepEqual(offline.local.pantry,[item('a')]);
+  storage.setItem(offlineSessionKey,JSON.stringify({accountId:'a',expiresAt:Date.now()-1}));
+  const expired=new KitchenSync({storage,fetcher:offline.fetcher});
+  await expired.start({allowOffline:true});
+  assert.equal(expired.user,null);
+  assert.deepEqual(expired.local,emptyKitchen());
+});
+
+test('offline check-offs persist across a reopen and retry over newer server data',async()=>{
+  const storage=memory(),key='2026-12-28|apples|count',other='2026-12-28|milk|volume';
+  const base=emptyKitchen(),updated={...base,pantry:[item('from another device')],checked:[other]};
+  const disconnected=new KitchenSync({storage,fetcher:async()=>{throw Error('offline');}});
+  disconnected.user={id:'a'};
+  assert.equal(disconnected.setShoppingCheck(key,true),true);
+  clearTimeout(disconnected.timer);
+  await disconnected.sync();
+  assert.equal(disconnected.status,'offline');
+  assert.equal(disconnected.hasUnsyncedChanges(),true);
+
+  const saves=[];
+  const reconnected=new KitchenSync({storage,fetcher:async(url,options)=>{
+    saves.push(JSON.parse(options.body));
+    return saves.length===1?response(409,{revision:1,state:updated}):response(200,{revision:2,state:saves[1].state});
+  }});
+  reconnected.user={id:'a'};
+  assert.deepEqual(reconnected.checked([]),[key]);
+  await reconnected.sync();
+  clearTimeout(reconnected.timer);
+  assert.equal(reconnected.changes().length,1);
+  await reconnected.sync();
+  assert.equal(saves[1].revision,1);
+  assert.deepEqual(saves[1].state.pantry,updated.pantry);
+  assert.deepEqual(new Set(saves[1].state.checked),new Set([key,other]));
+  assert.deepEqual(reconnected.checked([]),[]);
+  assert.equal(reconnected.hasUnsyncedChanges(),false);
+});
+
+test('a newer uncheck in another tab survives confirmation of the first check',async()=>{
+  const storage=memory(),key='2026-12-28|apples|count';
+  let finish;
+  const first=new KitchenSync({storage,fetcher:()=>new Promise(resolve=>{finish=resolve;})});
+  first.user={id:'a'};
+  first.setShoppingCheck(key,true);
+  clearTimeout(first.timer);
+  const sending=first.sync();
+  const second=new KitchenSync({storage,fetcher:first.fetcher});
+  second.user={id:'a'};
+  second.setShoppingCheck(key,false);
+  clearTimeout(second.timer);
+  finish(response(200,{revision:1,state:{...emptyKitchen(),checked:[key]}}));
+  await sending;
+  clearTimeout(first.timer);
+  assert.deepEqual(first.local.checked,[key]);
+  assert.deepEqual(first.checked(first.local.checked),[]);
+  assert.equal(first.changes()[0].checked,false);
+  const other=new KitchenSync({storage,fetcher:first.fetcher});
+  other.user={id:'b'};
+  assert.deepEqual(other.changes(),[]);
+});
+
+test('clearing the device removes offline access and queued checks for the signed-out account',async()=>{
+  const storage=memory(),sync=new KitchenSync({storage,fetcher:async()=>response(200,{})});
+  sync.user={id:'a'};
+  sync.rememberSession({user:sync.user,session:{expiresAt:new Date(Date.now()+60000).toISOString()}});
+  sync.setShoppingCheck('test',true);
+  clearTimeout(sync.timer);
+  await assert.rejects(sync.signOut(),/not synced/);
+  await sync.signOut({clearDevice:true,discardUnsynced:true});
+  assert.equal(storage.getItem(offlineSessionKey),null);
+  assert.deepEqual(sync.changes('a'),[]);
+  assert.equal(sync.restoreOffline(),false);
 });

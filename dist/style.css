@@ -18,3 +18,11 @@
 .site-footer-links a{color:#315846;text-decoration:underline;text-underline-offset:.2em}
 .workspace footer{align-items:center;flex-wrap:wrap;gap:12px}
 .login-policy-footer{padding:18px 0 0;margin-top:24px}
+
+.shopping-tools{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.offline-shop{max-width:720px;margin:0 auto;padding:24px clamp(16px,5vw,36px) 40px}
+.offline-shop-header,.offline-shop-header>div{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.offline-shop-header{justify-content:space-between;margin-bottom:14px}
+.offline-shop-header h1{font-size:clamp(25px,6vw,35px);margin:0;line-height:1.15}
+.offline-shop #offline-sync-note{min-height:1.4em;margin:0 0 20px;color:#315846;font-size:14px}
+.offline-shop .toolbar{margin-bottom:16px}

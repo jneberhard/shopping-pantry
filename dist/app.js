@@ -6,25 +6,57 @@ import {allUnits,packageUnits,measureUnits,unitLabels} from './units.js';
 import {groceryAisles,aisleKeys,groceryAisle,groupedGroceries} from './grocery-aisles.js';
 import {storageLocations,maxStockQuantity,purchaseLocation,putAwayPurchases} from './purchases.js';
 import {KitchenSync,emptyKitchen} from './sync.js';
+import {offlineSession,offlineSessionKey,shoppingCheckPrefix} from './shopping-offline.js';
 import {consumeIngredients,restorePantry,recordCooking,removeCooking,recipesLastCooked} from './cooking.js';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icons={home:'▦',pantry:'▤',planner:'▦',recipes:'▧',shopping:'♧',calendar:'▦'};
 const units=allUnits,categories=['Produce','Grains','Dairy & eggs','Protein','Canned goods','Staples','Bakery','Frozen','Other'];
 const uid=()=>crypto.randomUUID(),fmt=n=>Number(n.toFixed(2)).toString();
-let state;try{state=JSON.parse(localStorage.getItem('pantry-table-v1'))||seed();if(state.version!==1||!Array.isArray(state.pantry)||!Array.isArray(state.recipes)||!Array.isArray(state.plan))state=seed();}catch{state=seed();}
-state.history ||= [];
-try {validateBackup(state);const safeId=/^[a-zA-Z0-9_-]+$/;if([...state.pantry,...state.recipes,...state.plan,...state.custom,...state.history].some(x=>!safeId.test(x.id)))throw Error();} catch {state=seed();state.history=[];}
-let view='home',week=monday(),search='',filter='All',audit=false,calendarMonth=monday().slice(0,7),lastCookedSort='newest';
-let cloud,stopBarcodeCamera;
-function save(){if(cloud?.user){cloud.setLocal(state);return;}try{localStorage.setItem('pantry-table-v1',JSON.stringify(state));}catch{toast('Your browser could not save changes. Export a backup from Settings.');}}
+
+const offlinePage=document.documentElement.hasAttribute('data-offline-shopping');
+const params=new URLSearchParams(location.search);
+function guestKitchen(){
+  try{const guest=JSON.parse(localStorage.getItem('pantry-table-v1'));validateBackup(guest);validateIds(guest);return guest;}catch{return null;}
+}
+function demoKitchen(){
+  const demo=seed();validateBackup(demo);return demo;
+}
+let guest=guestKitchen(),state=guest||demoKitchen(),hasAccountList=false;
+let view=offlinePage||params.get('view')==='shopping'?'shopping':'home',week=monday(),search='',filter='All',audit=false,calendarMonth=monday().slice(0,7),lastCookedSort='newest';
+const savedWeek=params.get('week')||'';
+if(view==='shopping'&&/^\d{4}-\d{2}-\d{2}$/.test(savedWeek)){
+  const parsed=new Date(savedWeek+'T12:00:00');
+  if(Number.isFinite(parsed.getTime())&&monday(parsed)===savedWeek)week=savedWeek;
+}
+let cloud,stopBarcodeCamera,offlineReady=false;
+function savedOfflineAccount(){
+  const session=offlineSession(localStorage);
+  return session&&session.expiresAt>Date.now()?session.accountId:null;
+}
+const hasOfflineList=()=>offlineReady&&Boolean(cloud?.user
+  ? savedOfflineAccount()===cloud.user.id&&hasAccountList&&!cloud.storageFailed
+  : guest);
+function save(){if(cloud?.user){cloud.setLocal(state);return;}try{localStorage.setItem('pantry-table-v1',JSON.stringify(state));guest=state;}catch{toast('Your browser could not save changes. Export a backup from Settings.');}}
+const checkedKeys=()=>cloud?.checked(state.checked)??state.checked;
+const backupState=()=>({...state,checked:checkedKeys()});
+function replaceKitchen(data){
+  for(const change of cloud.changes())cloud.setShoppingCheck(change.key,data.checked.includes(change.key));
+  state=data;save();render();
+}
 function toast(message){$('#toast').textContent=message;$('#toast').classList.add('show');setTimeout(()=>$('#toast').classList.remove('show'),3600);}
 const needs=()=>shoppingList(state.pantry,state.recipes,state.plan,week,state.history);
 const date=d=>new Date(d+'T12:00:00');
 function weekLabel(){const start=date(week),end=date(week);end.setDate(end.getDate()+6);return start.toLocaleDateString('en-US',{month:'short',day:'numeric'})+' – '+end.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});}
-function goto(next){view=next;search='';filter='All';audit=false;render();window.scrollTo(0,0);}
+function rememberShoppingView(){
+  const url=new URL(location.href);
+  if(view==='shopping'){url.searchParams.set('view','shopping');url.searchParams.set('week',week);}
+  else if(url.searchParams.get('view')==='shopping'){url.searchParams.delete('view');url.searchParams.delete('week');}
+  if(url.href!==location.href)history.replaceState(history.state,'',url);
+}
+function goto(next){view=next;search='';filter='All';audit=false;rememberShoppingView();render();window.scrollTo(0,0);}
 function badge(r){const missing=shoppingList(state.pantry,[r],[{week,recipeId:r.id,servings:r.servings}],week).length;return `<span class="availability ${missing?'':'ready'}">${missing?`${missing} ingredient${missing>1?'s':''} to shop`:'Everything in your pantry'}</span>`;}
 function recipeCard(r,availability){return `<article class="recipe-card"><button class="image-button" data-recipe="${r.id}" aria-label="View ${esc(r.name)}"><img src="${esc(r.image||photos.salad)}" alt="" loading="lazy"><span class="photo-tag">${esc(r.category)}</span></button><div class="recipe-body"><div class="meta">◷ ${r.minutes} min <span>·</span> ${r.servings} servings</div><button class="text-button recipe-title" data-recipe="${r.id}">${esc(r.name)}</button>${availability??badge(r)}<button class="recipe-plan" data-plan="${r.id}">＋ Add to plan</button></div></article>`;}
-function render(){const missing=needs().length;$('#app').innerHTML=`<aside class="sidebar"><a class="brand" href="#" data-nav="home"><img src="/icon.svg" alt=""><span>stock<span class="amp"> & </span>simmer<small>A LITTLE MORE HOMEMADE</small></span></a><nav>${[['home','Overview'],['pantry','My pantry'],['planner','Meal planner'],['calendar','Calendar'],['recipes','Recipes'],['shopping','Shopping list']].map(([id,label])=>`<button class="nav-item ${((view==='recommend'? 'recipes':view)===id)?'active':''}" data-nav="${id}"><span class="nav-icon">${icons[id]}</span>${label}${id==='shopping'&&missing?`<span class="count">${missing}</span>`:''}</button>`).join('')}</nav><div class="sidebar-tip"><span class="sprout">♧</span><strong>Good food starts here.</strong><p>Use what you have.<br>Plan what you love.<br>Waste a little less.</p></div><button class="profile" id="settings"><span class="avatar">Y</span><span>Your kitchen<small id="profile-status">${esc(syncLabel())}</small></span><span>⚙</span></button></aside><div class="workspace"><header class="topbar"><div><span class="breadcrumb">Your kitchen</span><span class="divider">/</span>${{home:'Overview',pantry:'My pantry',planner:'Meal planner',recipes:'Recipes',recommend:'Use what I have',shopping:'Shopping list',calendar:'Calendar'}[view]}</div><div class="sync-controls" id="sync-controls">${authControls()}</div></header><main><div id="sync-notice">${syncNotice()}</div>${view==='home'?home():view==='pantry'?pantry():view==='planner'?planner():view==='recipes'?recipes():view==='recommend'?recommendations():view==='calendar'?calendar():shopping()}</main><footer>Made for real life. And really good food.<nav class="site-footer-links" aria-label="Site information"><a href="/privacy">Privacy &amp; Security</a><a href="/legal">Legal</a></nav></footer></div>`;bind();}
+function render(){if(offlinePage){renderOfflineShopping();return;}const missing=needs().length;$('#app').innerHTML=`<aside class="sidebar"><a class="brand" href="#" data-nav="home"><img src="/icon.svg" alt=""><span>stock<span class="amp"> & </span>simmer<small>A LITTLE MORE HOMEMADE</small></span></a><nav>${[['home','Overview'],['pantry','My pantry'],['planner','Meal planner'],['calendar','Calendar'],['recipes','Recipes'],['shopping','Shopping list']].map(([id,label])=>`<button class="nav-item ${((view==='recommend'? 'recipes':view)===id)?'active':''}" data-nav="${id}"><span class="nav-icon">${icons[id]}</span>${label}${id==='shopping'&&missing?`<span class="count">${missing}</span>`:''}</button>`).join('')}</nav><div class="sidebar-tip"><span class="sprout">♧</span><strong>Good food starts here.</strong><p>Use what you have.<br>Plan what you love.<br>Waste a little less.</p></div><button class="profile" id="settings"><span class="avatar">Y</span><span>Your kitchen<small id="profile-status">${esc(syncLabel())}</small></span><span>⚙</span></button></aside><div class="workspace"><header class="topbar"><div><span class="breadcrumb">Your kitchen</span><span class="divider">/</span>${{home:'Overview',pantry:'My pantry',planner:'Meal planner',recipes:'Recipes',recommend:'Use what I have',shopping:'Shopping list',calendar:'Calendar'}[view]}</div><div class="sync-controls" id="sync-controls">${authControls()}</div></header><main><div id="sync-notice">${syncNotice()}</div>${view==='home'?home():view==='pantry'?pantry():view==='planner'?planner():view==='recipes'?recipes():view==='recommend'?recommendations():view==='calendar'?calendar():shopping()}</main><footer>Made for real life. And really good food.<nav class="site-footer-links" aria-label="Site information"><a href="/privacy">Privacy &amp; Security</a><a href="/legal">Legal</a></nav></footer></div>`;bind();}
 function title(kicker,heading,desc,actions=''){return `<div class="page-heading"><div><div class="eyebrow">${kicker}</div><h1>${heading}</h1><p>${desc}</p></div><div class="heading-actions">${actions}</div></div>`;}
 function demoBanner(){return state.demo?`<div class="demo-banner"><span><strong>A taste of what’s possible.</strong> You’re exploring a sample kitchen. Make it yours whenever you’re ready.</span><button id="clear-demo">Start my kitchen</button></div>`:'';}
 function home(){const planned=state.plan.filter(m=>m.week===week);return `${title('YOUR KITCHEN, CONNECTED','A good week starts here.','A little less “what’s for dinner?” A little more looking forward to it.',`<button class="button primary" data-nav="planner">＋ Plan a meal</button>`)}${demoBanner()}<section class="hero"><div class="hero-copy"><div class="eyebrow">FROM PANTRY TO PLATE</div><h2>Less guesswork.<br>More good food.</h2><p>Bring your pantry, recipes, and plans together.<br>We’ll take care of the shopping list.</p><button class="button light" data-nav="planner">Plan your week</button><div class="hero-foot">A plan that starts with what you already have.</div></div><div class="hero-image"><img src="${photos.salad}" alt="A colorful bowl of fresh vegetables"><span class="hero-label">A fresh start for your kitchen <span>✳</span></span></div></section><section class="stats"><button data-nav="pantry"><span class="stat-icon">▤</span><div><strong>${state.pantry.length}</strong><span>items in your pantry</span></div><span class="stat-link">View pantry</span></button><button data-nav="planner"><span class="stat-icon peach">▦</span><div><strong>${planned.length}</strong><span>meals planned this week</span></div><span class="stat-link">View plan</span></button><button data-nav="shopping"><span class="stat-icon yellow">♧</span><div><strong>${needs().length}</strong><span>ingredients to pick up</span></div><span class="stat-link">View list</span></button></section><section class="section"><div class="section-heading"><div><h2>On the menu this week</h2><p>${weekLabel()} <span class="tiny-pill">${planned.length} meals planned</span></p></div><button class="text-button" data-nav="planner">Open meal planner</button></div><div class="week-strip">${Array.from({length:7},(_,i)=>{const day=date(week);day.setDate(day.getDate()+i);const meals=planned.filter(m=>m.day===i);return `<button class="day-preview ${dateKey(day)===dateKey(new Date())?'today':''}" data-day="${i}"><div>${day.toLocaleDateString('en-US',{weekday:'short'})}<span>${day.getDate()}</span></div>${meals.length?meals.map(m=>{const r=state.recipes.find(r=>r.id===m.recipeId);return r?`<img src="${esc(r.image||photos.salad)}" alt=""><small>${esc(r.name)}</small>`:'';}).join(''):'<span class="day-add">＋</span><small class="muted">Something delicious?</small>'}</button>`;}).join('')}</div></section><section class="section"><div class="section-heading"><div><div class="eyebrow">A LITTLE INSPIRATION</div><h2>Good food, within reach</h2><p>Your recipes, ready for the week ahead.</p></div><button class="text-button" data-nav="recipes">Browse recipes</button></div><div class="recipe-grid">${state.recipes.slice(0,3).map(recipeCard).join('')||empty('Your recipe book starts here.','Add a recipe','recipes')}</div></section>`;}
@@ -44,7 +76,48 @@ function recommendations(){
   ${group('Ready to cook',ready,'No recipes have every ingredient on hand.')}
   ${group('Missing only 1 or 2 ingredients',almost,'No near matches in your recipe book.')}`;
 }
-function shopping(){const list=needs(),custom=state.custom.filter(c=>c.week===week),all=[...list,...custom];return `${title('JUST WHAT YOU NEED','A smarter shopping list.','What you need for your meals, organized by grocery aisle.',`<button class="button" id="add-grocery">＋ Add extra</button><button class="button primary" id="purchase">Put checked items away</button>`)}<div class="toolbar">${weekControl()}<button class="text-button" id="print">Print list</button></div><div class="shopping-layout"><div class="panel grocery-list"><div class="list-heading"><h2>The essentials</h2><span>${all.length} items · ${all.filter(n=>state.checked.includes(week+'|'+n.key)).length} checked</span></div>${groupedGroceries(all,state.pantry).map(group=>`<section class="grocery-aisle"><h3>${esc(group.label)}</h3>${group.rows.map(n=>`<label class="grocery-item ${state.checked.includes(week+'|'+n.key)?'checked':''}"><input type="checkbox" data-check="${esc(n.key)}" ${state.checked.includes(week+'|'+n.key)?'checked':''}><span><strong>${esc(n.name)}</strong><small>${n.recipes?esc(n.recipes.join(' · ')):'Extra for your kitchen'}</small></span><strong>${fmt(n.quantity)} <span class="muted">${esc(n.unit)}</span></strong>${n.manual?`<button class="remove-extra" data-remove-extra="${n.id}" aria-label="Remove ${esc(n.name)}">×</button>`:''}</label>`).join('')}</section>`).join('')||empty('You’re all stocked up.','Plan another meal','planner')}</div><aside class="shopping-note"><div class="eyebrow">A LIST THAT KEEPS UP</div><h2>From your plan.<br>For your pantry.</h2><p>Ingredients are combined across your remaining meals this week, then compared with what you have.</p><hr><p>Check items as you shop. When you put them away, confirm what you bought and where it goes.</p><small>Different measurement types stay separate. For example, grams and cups need their own entries.</small></aside></div>`;}
+function shoppingRows(){
+  const all=[...needs(),...state.custom.filter(c=>c.week===week)],checked=new Set(checkedKeys());
+  return `<div class="panel grocery-list"><div class="list-heading"><h2>The essentials</h2><span>${all.length} items · ${all.filter(n=>checked.has(week+'|'+n.key)).length} checked</span></div>${groupedGroceries(all,state.pantry).map(group=>`<section class="grocery-aisle"><h3>${esc(group.label)}</h3>${group.rows.map(n=>`<label class="grocery-item ${checked.has(week+'|'+n.key)?'checked':''}"><input type="checkbox" data-check="${esc(n.key)}" ${checked.has(week+'|'+n.key)?'checked':''}><span><strong>${esc(n.name)}</strong><small>${n.recipes?esc(n.recipes.join(' · ')):'Extra for your kitchen'}</small></span><strong>${fmt(n.quantity)} <span class="muted">${esc(n.unit)}</span></strong>${n.manual&&!offlinePage?`<button class="remove-extra" data-remove-extra="${n.id}" aria-label="Remove ${esc(n.name)}">×</button>`:''}</label>`).join('')}</section>`).join('')||(offlinePage?empty('You’re all stocked up.'):empty('You’re all stocked up.','Plan another meal','planner'))}</div>`;
+}
+function shopping(){return `${title('JUST WHAT YOU NEED','A smarter shopping list.','What you need for your meals, organized by grocery aisle.',`<button class="button" id="add-grocery">＋ Add extra</button><button class="button primary" id="purchase">Put checked items away</button>`)}<div class="toolbar">${weekControl()}<div class="shopping-tools"><span id="offline-ready" class="help-text"${hasOfflineList()?"":" hidden"}>Available offline on this device</span><button class="text-button" id="print">Print list</button></div></div><div class="shopping-layout">${shoppingRows()}<aside class="shopping-note"><div class="eyebrow">A LIST THAT KEEPS UP</div><h2>From your plan.<br>For your pantry.</h2><p>Ingredients are combined across your remaining meals this week, then compared with what you have.</p><hr><p>Check items as you shop. When you put them away, confirm what you bought and where it goes.</p><small>Different measurement types stay separate. For example, grams and cups need their own entries.</small></aside></div>`;}
+function offlineNotice(){
+  if(cloud?.status==='reauth')return 'Sign in again when connected to sync your saved check-offs.';
+  if(cloud?.conflict)return 'Your kitchen changed on another device. Open your kitchen online to review the changes.';
+  if(cloud?.status==='invalid')return 'Your changes are saved here. Open your kitchen online to review them.';
+  if(!cloud?.user)return 'Guest list saved on this device.';
+  if(cloud.hasUnsyncedChanges())return 'Check-offs saved on this device. They’ll sync when you’re back online.';
+  if(cloud.status==='synced')return 'Your shopping list is up to date.';
+  return 'You can check off items offline.';
+}
+function renderOfflineShopping(){
+  const focused=document.activeElement?.dataset.check;
+  const ready=cloud?.user?hasAccountList:Boolean(guest);
+  const checking=cloud?.status==='checking';
+  $('#app').innerHTML=`<main class="offline-shop"><header class="offline-shop-header"><div><img src="/icon.svg" alt="" width="32" height="32"><h1>Shopping list</h1></div><a class="button small" href="/">Open kitchen</a></header>
+    ${ready?`<p id="offline-sync-note" role="status">${esc(offlineNotice())}</p><div class="toolbar">${weekControl()}</div>${shoppingRows()}`:`<p id="offline-sync-note" role="status">${checking?'Opening your saved list…':'Open Stock &amp; Simmer while connected to save a shopping list on this device.'}</p>`}
+  </main>`;
+  if(ready)bindShopping();
+  if(focused)Array.from(document.querySelectorAll('[data-check]')).find(input=>input.dataset.check===focused)?.focus();
+}
+function bindShopping(){
+  function selectWeek(next){week=next;if(view==='shopping')rememberShoppingView();render();}
+  on('prev-week',()=>selectWeek(shiftWeek(week,-1)));
+  on('next-week',()=>selectWeek(shiftWeek(week,1)));
+  on('this-week',()=>selectWeek(monday()));
+  document.querySelectorAll('[data-check]').forEach(input=>input.onchange=()=>{
+    const key=week+'|'+input.dataset.check;
+    if(cloud?.user){
+      if(!cloud.setShoppingCheck(key,input.checked))toast('This browser could not save that check-off.');
+    }else{
+      state.checked=state.checked.filter(value=>value!==key);
+      if(input.checked)state.checked.push(key);
+      save();
+    }
+    render();
+    Array.from(document.querySelectorAll('[data-check]')).find(replacement=>replacement.dataset.check===input.dataset.check)?.focus();
+  });
+}
 function bind(){
 bindSyncControls();
 document.querySelectorAll('[data-edit-history]').forEach(b=>b.onclick=()=>{const h=state.history.find(h=>h.id===b.dataset.editHistory);cookForm(h.recipeId,null,h.date,h);});
@@ -54,7 +127,7 @@ on('previous-month',()=>changeMonth(-1));on('following-month',()=>changeMonth(1)
 on('calendar-subscription',()=>calendarSubscription());
 bindMadeControls();
 document.querySelectorAll('[data-calendar-day]').forEach(e=>e.onclick=()=>dayDetails(e.dataset.calendarDay));
-document.querySelectorAll('[data-nav]').forEach(e=>e.onclick=ev=>{ev.preventDefault();goto(e.dataset.nav);});document.querySelectorAll('[data-recipe]').forEach(e=>e.onclick=()=>showRecipe(e.dataset.recipe));document.querySelectorAll('[data-plan]').forEach(e=>e.onclick=()=>mealForm({recipeId:e.dataset.plan}));document.querySelectorAll('[data-day]').forEach(e=>e.onclick=()=>mealForm({day:Number(e.dataset.day)}));document.querySelectorAll('[data-filter]').forEach(e=>e.onclick=()=>{filter=e.dataset.filter;render();});$('#search')?.addEventListener('input',e=>{const pos=e.target.selectionStart;search=e.target.value;render();$('#search').focus();$('#search').setSelectionRange(pos,pos);});on('add-item',()=>itemForm());on('scan-add',()=>barcodeDialog('add'));on('scan-remove',()=>barcodeDialog('remove'));document.querySelectorAll('[data-edit-item]').forEach(e=>e.onclick=()=>itemForm(state.pantry.find(p=>p.id===e.dataset.editItem)));on('audit',()=>{audit=!audit;render();});document.querySelectorAll('[data-count]').forEach(e=>e.onchange=()=>{if(!e.validity.valid||e.value==='')return;state.pantry.find(p=>p.id===e.dataset.count).quantity=Number(e.value);save();});on('add-recipe',()=>recipeForm());on('add-meal',()=>mealForm());document.querySelectorAll('[data-slot]').forEach(e=>e.onclick=()=>{const [day,slot]=e.dataset.slot.split('|');mealForm({day:Number(day),slot});});document.querySelectorAll('[data-edit-meal]').forEach(e=>e.onclick=()=>mealForm(state.plan.find(m=>m.id===e.dataset.editMeal)));document.querySelectorAll('[data-remove-meal]').forEach(e=>e.onclick=()=>{state.plan=state.plan.filter(m=>m.id!==e.dataset.removeMeal);save();render();toast('Meal removed. Shopping list updated.');});on('prev-week',()=>{week=shiftWeek(week,-1);render();});on('next-week',()=>{week=shiftWeek(week,1);render();});on('this-week',()=>{week=monday();render();});document.querySelectorAll('[data-check]').forEach(e=>e.onchange=()=>{const k=week+'|'+e.dataset.check;state.checked=state.checked.filter(x=>x!==k);if(e.checked)state.checked.push(k);save();render();});on('purchase',purchase);on('add-grocery',groceryForm);document.querySelectorAll('[data-remove-extra]').forEach(e=>e.onclick=ev=>{ev.preventDefault();state.custom=state.custom.filter(c=>c.id!==e.dataset.removeExtra);save();render();});on('print',()=>window.print());on('settings',settings);on('clear-demo',()=>confirmAction('Start your own kitchen?','This clears the sample pantry, recipes, and meal plans. Add your own ingredients and favorites next.',()=>{state={version:1,pantry:[],recipes:[],plan:[],checked:[],custom:[],history:[],demo:false};save();goto('pantry');toast('Your kitchen is ready. Add your first ingredient.');}));}
+document.querySelectorAll('[data-nav]').forEach(e=>e.onclick=ev=>{ev.preventDefault();goto(e.dataset.nav);});document.querySelectorAll('[data-recipe]').forEach(e=>e.onclick=()=>showRecipe(e.dataset.recipe));document.querySelectorAll('[data-plan]').forEach(e=>e.onclick=()=>mealForm({recipeId:e.dataset.plan}));document.querySelectorAll('[data-day]').forEach(e=>e.onclick=()=>mealForm({day:Number(e.dataset.day)}));document.querySelectorAll('[data-filter]').forEach(e=>e.onclick=()=>{filter=e.dataset.filter;render();});$('#search')?.addEventListener('input',e=>{const pos=e.target.selectionStart;search=e.target.value;render();$('#search').focus();$('#search').setSelectionRange(pos,pos);});on('add-item',()=>itemForm());on('scan-add',()=>barcodeDialog('add'));on('scan-remove',()=>barcodeDialog('remove'));document.querySelectorAll('[data-edit-item]').forEach(e=>e.onclick=()=>itemForm(state.pantry.find(p=>p.id===e.dataset.editItem)));on('audit',()=>{audit=!audit;render();});document.querySelectorAll('[data-count]').forEach(e=>e.onchange=()=>{if(!e.validity.valid||e.value==='')return;state.pantry.find(p=>p.id===e.dataset.count).quantity=Number(e.value);save();});on('add-recipe',()=>recipeForm());on('add-meal',()=>mealForm());document.querySelectorAll('[data-slot]').forEach(e=>e.onclick=()=>{const [day,slot]=e.dataset.slot.split('|');mealForm({day:Number(day),slot});});document.querySelectorAll('[data-edit-meal]').forEach(e=>e.onclick=()=>mealForm(state.plan.find(m=>m.id===e.dataset.editMeal)));document.querySelectorAll('[data-remove-meal]').forEach(e=>e.onclick=()=>{state.plan=state.plan.filter(m=>m.id!==e.dataset.removeMeal);save();render();toast('Meal removed. Shopping list updated.');});bindShopping();on('purchase',purchase);on('add-grocery',groceryForm);document.querySelectorAll('[data-remove-extra]').forEach(e=>e.onclick=ev=>{ev.preventDefault();state.custom=state.custom.filter(c=>c.id!==e.dataset.removeExtra);save();render();});on('print',()=>window.print());on('settings',settings);on('clear-demo',()=>confirmAction('Start your own kitchen?','This clears the sample pantry, recipes, and meal plans. Add your own ingredients and favorites next.',()=>{replaceKitchen(emptyKitchen());goto('pantry');toast('Your kitchen is ready. Add your first ingredient.');}));}
 function on(id,fn){const e=document.getElementById(id);if(e)e.onclick=fn;}
 function modal(title,body){stopBarcodeCamera?.();stopBarcodeCamera=null;const d=$('#modal');d.innerHTML=`<div class="modal-top"><h2 id="modal-title">${title}</h2><button id="close-modal" aria-label="Close dialog">×</button></div>${body}`;d.setAttribute('aria-labelledby','modal-title');on('close-modal',()=>d.close());if(!d.open)d.showModal();}
 function options(values,current){return values.map(v=>`<option ${v===current?'selected':''} value="${esc(v)}">${esc(unitLabels[v]||v)}</option>`).join('');}
@@ -191,7 +264,7 @@ function recipeForm(r={}){modal(r.id?'Edit recipe':'A new kitchen favorite',`<fo
 function mealForm(m={}){if(!state.recipes.length){goto('recipes');recipeForm();toast('Add your first recipe, then plan a meal.');return;}modal(m.id?'Edit planned meal':'Something good on the menu',`<form id="meal-form"><p class="help-text">${weekLabel()}</p>${field('Recipe',`<select name="recipeId">${state.recipes.map(r=>`<option value="${r.id}" ${r.id===m.recipeId?'selected':''}>${esc(r.name)}</option>`).join('')}</select>`)}<div class="form-grid">${field('Day',`<select name="day">${['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'].map((d,i)=>`<option value="${i}" ${i===(m.day??0)?'selected':''}>${d}</option>`).join('')}</select>`)}${field('Meal',`<select name="slot">${options(['Breakfast','Lunch','Dinner'],m.slot||'Dinner')}</select>`)}</div>${field('How many servings?',`<input name="servings" type="number" min="1" max="100" value="${m.servings||state.recipes.find(r=>r.id===m.recipeId)?.servings||2}" required>`)}<p class="help-text">One recipe per meal slot. Saving replaces any meal already in that slot.</p>${actions('Save to meal plan')}</form>`);$('#meal-form').onsubmit=e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));f.day=Number(f.day);f.servings=Number(f.servings);f.week=week;f.id=m.id||uid();state.plan=state.plan.filter(p=>p.id!==f.id&&!(p.week===week&&p.day===f.day&&p.slot===f.slot));state.plan.push(f);save();$('#modal').close();render();toast('Meal planned. Shopping list updated.');};}
 function groceryForm(){modal('A little something extra',`<form id="extra-form">${field('Item',`<input name="name" required maxlength="100" placeholder="e.g. Coffee">`)}<div class="form-grid">${field('Quantity','<input name="quantity" type="number" min="0.001" max="1000000" step="any" value="1" required>')}${field('Unit',`<select name="unit">${options(units,'each')}</select>`)}</div>${field('Grocery aisle',`<select name="category"><option value="">Choose automatically</option>${groceryAisles.map(([key,label])=>`<option value="${esc(key)}">${esc(label)}</option>`).join('')}</select>`)}${actions('Add to list')}</form>`);$('#extra-form').onsubmit=e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.target));f.name=f.name.trim();if(!f.name)return;f.id=uid();f.key='extra-'+f.id;f.manual=true;f.category=f.category||null;f.quantity=Number(f.quantity);f.week=week;state.custom.push(f);save();$('#modal').close();render();};}
 function checkedPurchases(){
-  const checked=new Set(state.checked);
+  const checked=new Set(checkedKeys());
   return [...needs(),...state.custom.filter(row=>row.week===week)].filter(row=>checked.has(week+'|'+row.key)).map(row=>({...row,category:groceryAisle(row,state.pantry)}));
 }
 function purchase(){
@@ -222,6 +295,10 @@ function purchase(){
     const entries=rows.map((row,i)=>({...row,quantity:Number(data.get('quantity-'+i)),location:data.get('location-'+i)}));
     const result=putAwayPurchases(state,purchaseWeek,entries);
     if(result.error){error.hidden=false;error.textContent=result.error;return;}
+    const purchased=new Set(rows.map(row=>purchaseWeek+'|'+row.key));
+    for(const change of cloud.changes()){
+      if(purchased.has(change.key))cloud.setShoppingCheck(change.key,false);
+    }
     state=result.state;
     save();$('#modal').close();render();
     $('#purchase')?.focus();
@@ -231,28 +308,67 @@ function purchase(){
 
 function settings(){
 modal('Your kitchen, your data',`<p>${cloud?.user?'Signed in as '+esc(cloud.user.email)+'. Your kitchen syncs through your account.':'Explore on this device, or sign in to keep your kitchen in sync across devices.'}</p>${cloud?.user&&cloud.verification?(cloud.user.emailVerified?'<p class="help-text">Email verified.</p>':'<p class="help-text">Email not verified. <button class="text-button" id="send-verification">Send a verification link</button></p><p id="verification-message" role="status"></p>'):''}<div class="settings-actions">${cloud?.user?'<button class="button" id="account-signout">Sign out</button><button class="button" id="account-clear-device">Sign out and clear this device</button><button class="button" id="import-device">Import this device’s kitchen</button>':'<button class="button primary" id="account-signin">Sign in & sync</button>'}<button class="button" id="export">Download backup</button><button class="button" id="import">Restore backup</button><input id="import-file" type="file" accept="application/json" hidden></div><p class="help-text">Pantry stock updates when you edit it, put shopping away, or check off a meal as made.</p>`);
-on('export',()=>downloadKitchen(state));on('account-signin',()=>authForm());on('account-signout',()=>logout());on('account-clear-device',confirmClearDevice);on('send-verification',sendVerification);
-on('import-device',()=>{let saved;try{saved=JSON.parse(localStorage.getItem('pantry-table-v1'));validateBackup(saved);validateIds(saved);}catch{toast('There is no saved guest kitchen to import on this device.');return;}confirmAction('Import this device’s kitchen?','This replaces your account’s kitchen with the guest kitchen saved in this browser. Export your current kitchen first if you want to keep a backup.',()=>{state=saved;save();render();});});
-on('import',()=>$('#import-file').click());$('#import-file').onchange=async e=>{try{const file=e.target.files[0];if(file.size>4000000)throw Error();const data=JSON.parse(await file.text());validateBackup(data);validateIds(data);confirmAction('Restore this backup?','This replaces the current kitchen, including its synced copy when signed in.',()=>{state=data;save();render();toast('Kitchen restored.');});}catch{toast('That backup is not a valid Stock & Simmer file.');}};
+on('export',()=>downloadKitchen(backupState()));on('account-signin',()=>authForm());on('account-signout',()=>logout());on('account-clear-device',confirmClearDevice);on('send-verification',sendVerification);
+on('import-device',()=>{let saved;try{saved=JSON.parse(localStorage.getItem('pantry-table-v1'));validateBackup(saved);validateIds(saved);}catch{toast('There is no saved guest kitchen to import on this device.');return;}confirmAction('Import this device’s kitchen?','This replaces your account’s kitchen with the guest kitchen saved in this browser. Export your current kitchen first if you want to keep a backup.',()=>replaceKitchen(saved));});
+on('import',()=>$('#import-file').click());$('#import-file').onchange=async e=>{try{const file=e.target.files[0];if(file.size>4000000)throw Error();const data=JSON.parse(await file.text());validateBackup(data);validateIds(data);confirmAction('Restore this backup?','This replaces the current kitchen, including its synced copy when signed in.',()=>{replaceKitchen(data);toast('Kitchen restored.');});}catch{toast('That backup is not a valid Stock & Simmer file.');}};
 }
 function validateBackup(d){d.history ||= [];d.barcodeProducts??=[];if(!Array.isArray(d.barcodeProducts)||d.barcodeProducts.length>1000||new Set(d.barcodeProducts.map(p=>p?.id)).size!==d.barcodeProducts.length||d.barcodeProducts.some(p=>!barcodeProductValid(p)))throw Error();if(!Array.isArray(d.history)||d.history.some(h=>typeof h.id!=='string'||typeof h.recipeId!=='string'||typeof h.recipeName!=='string'||typeof h.notes!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(h.date)||!Number.isFinite(h.servings)||h.servings<=0))throw Error();if(d.version!==1||!['pantry','recipes','plan','checked','custom'].every(k=>Array.isArray(d[k])))throw Error();const s=x=>typeof x==='string',positive=n=>Number.isFinite(n)&&n>0;for(const p of d.pantry)if(!s(p.id)||!s(p.name)||!Number.isFinite(p.quantity)||p.quantity<0||!units.includes(p.unit)||!s(p.location)||!s(p.category)||!s(p.expiry)||(p.useSoon!==undefined&&typeof p.useSoon!=='boolean'))throw Error();for(const r of d.recipes)if(!s(r.id)||!s(r.name)||!s(r.steps)||!s(r.category)||!positive(r.servings)||!positive(r.minutes)||!Array.isArray(r.ingredients)||!r.ingredients.length||r.ingredients.some(i=>!s(i.name)||!positive(i.quantity)||!units.includes(i.unit))||r.image&&!/^https:\/\/images\.unsplash\.com\//.test(r.image))throw Error();for(const m of d.plan)if(!s(m.id)||!/^\d{4}-\d{2}-\d{2}$/.test(m.week)||!Number.isInteger(m.day)||m.day<0||m.day>6||!['Breakfast','Lunch','Dinner'].includes(m.slot)||!positive(m.servings)||!d.recipes.some(r=>r.id===m.recipeId))throw Error();for(const c of d.custom)if(!s(c.id)||!s(c.name)||!s(c.key)||!s(c.week)||!positive(c.quantity)||!units.includes(c.unit)||c.category!=null&&!aisleKeys.includes(c.category))throw Error();if(d.checked.some(k=>!s(k)))throw Error();}
 cloud=new KitchenSync({
-onState:data=>{try{validateBackup(data);validateIds(data);}catch{cloud.notify('invalid');return;}state=data;if(!$('#modal').open&&!audit)render();},
-onStatus:()=>paintSyncUI(),
-onUser:user=>{if(!user){if($('#modal').open)$('#modal').close();try{state=JSON.parse(localStorage.getItem('pantry-table-v1'))||seed();validateBackup(state);validateIds(state);}catch{state=seed();state.history=[];}render();}},
+  onState:data=>{
+    try{validateBackup(data);validateIds(data);}catch{cloud.notify('invalid');return;}
+    state=data;hasAccountList=true;
+    if(!$('#modal').open&&!audit)render();
+  },
+  onStatus:status=>{
+    if(offlinePage&&status==='reauth'){hasAccountList=false;render();}
+    paintSyncUI();
+  },
+  onUser:user=>{
+    hasAccountList=false;
+    if(!user){
+      if($('#modal').open)$('#modal').close();
+      guest=guestKitchen();state=guest||demoKitchen();render();
+    }
+  },
 });
-render();cloud.start();
+if(offlinePage){
+  if(!cloud.restoreOffline())render();
+  if(navigator.onLine)cloud.start({allowOffline:true});
+  else if(!cloud.user)cloud.notify('unavailable');
+}else{
+  render();cloud.start();
+  if('serviceWorker' in navigator){
+    navigator.serviceWorker.register('/service-worker.js').then(()=>navigator.serviceWorker.ready).then(()=>{
+      offlineReady=true;
+      const notice=$('#offline-ready');if(notice)notice.hidden=!hasOfflineList();
+    }).catch(()=>{});
+  }
+}
 window.addEventListener('storage',event=>{
+  if(offlinePage&&event.key===offlineSessionKey&&cloud.user&&savedOfflineAccount()!==cloud.user.id){
+    cloud.leaveAccount();
+  }
+  if(cloud.user&&event.key?.startsWith(shoppingCheckPrefix(cloud.user.id))){
+    if(view==='shopping'&&!$('#modal').open)render();
+    if(!event.newValue&&navigator.onLine)retrySync();
+  }
   if(event.key!=='pantry-table-session-event'||!event.newValue)return;
   try{
     const change=JSON.parse(event.newValue);
     if(change.accountId===cloud.user?.id||(!cloud.user&&change.clearDevice))cloud.leaveAccount();
   }catch{}
 });
-setInterval(()=>{if(document.visibilityState==='visible')cloud.sync();},15000);
-window.addEventListener('online',()=>cloud.sync());
-window.addEventListener('focus',()=>cloud.sync());
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')cloud.sync();});
+function retrySync(){
+  if(offlinePage&&cloud.user&&savedOfflineAccount()!==cloud.user.id)cloud.leaveAccount();
+  if(offlinePage&&(!cloud.user||cloud.cachedSession)){
+    if(navigator.onLine&&!cloud.busy&&cloud.status!=='loading')cloud.start({allowOffline:true});
+  }else cloud.sync();
+}
+setInterval(()=>{if(document.visibilityState==='visible')retrySync();},15000);
+window.addEventListener('online',retrySync);
+window.addEventListener('focus',retrySync);
+if(offlinePage)window.addEventListener('pageshow',event=>{if(event.persisted)retrySync();});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')retrySync();});
 window.addEventListener('beforeunload',e=>{if(cloud.dirty||cloud.conflict){e.preventDefault();e.returnValue='';}});
 $('#modal').addEventListener('close',()=>{stopBarcodeCamera?.();stopBarcodeCamera=null;render();});
 if(new URL(location.href).searchParams.has('reset-password'))location.replace('/login'+location.search);
@@ -359,15 +475,15 @@ function syncNotice(){
   if(cloud.status==='unavailable')return '<div class="sync-banner"><span>Account services could not be reached. Your local kitchen is still available.</span><button class="button small" id="retry-sync">Retry</button></div>';
   return '';
 }
-function bindSyncControls(){on('cloud-auth',()=>cloud?.user?settings():location.assign('/login'));on('review-conflict',reviewConflict);on('resume-signin',()=>authForm());on('save-sync-backup',()=>downloadKitchen(state));on('retry-sync',()=>cloud.user?cloud.sync():cloud.start());}
-function paintSyncUI(){if($('#sync-controls'))$('#sync-controls').innerHTML=authControls();if($('#sync-notice'))$('#sync-notice').innerHTML=syncNotice();if($('#profile-status'))$('#profile-status').textContent=syncLabel();bindSyncControls();}
+function bindSyncControls(){on('cloud-auth',()=>cloud?.user?settings():location.assign('/login'));on('review-conflict',reviewConflict);on('resume-signin',()=>authForm());on('save-sync-backup',()=>downloadKitchen(backupState()));on('retry-sync',()=>cloud.user?cloud.sync():cloud.start());}
+function paintSyncUI(){if(offlinePage){if($('#offline-sync-note'))$('#offline-sync-note').textContent=cloud.user||guest?offlineNotice():cloud.status==='reauth'?'Sign in again when connected to open this list.':'Open Stock & Simmer while connected to save a shopping list on this device.';return;}if($('#sync-controls'))$('#sync-controls').innerHTML=authControls();if($('#sync-notice'))$('#sync-notice').innerHTML=syncNotice();if($('#profile-status'))$('#profile-status').textContent=syncLabel();bindSyncControls();}
 function downloadKitchen(data,filename='stock-and-simmer-backup.json'){const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function reviewConflict(){if(!cloud.conflict)return;modal('Choose which kitchen to keep',`<p>These items changed on both devices:</p><ul class="conflict-list">${cloud.conflict.conflicts.map(c=>`<li>${esc(c)}</li>`).join('')}</ul><p>Changes are paused. Choosing a version replaces the whole kitchen with that version. Download both backups before choosing if you want to keep a copy.</p><div class="settings-actions"><button class="button" id="backup-here">Download this device</button><button class="button" id="backup-there">Download cloud version</button></div><div class="form-actions"><button class="button" id="use-cloud">Keep cloud kitchen</button><button class="button primary" id="use-local">Keep this device’s kitchen</button></div>`);on('backup-here',()=>downloadKitchen(cloud.local,'stock-and-simmer-this-device.json'));on('backup-there',()=>downloadKitchen(cloud.conflict.remote.state,'stock-and-simmer-cloud.json'));on('use-cloud',()=>{$('#modal').close();cloud.resolveConflict('cloud');});on('use-local',()=>{$('#modal').close();cloud.resolveConflict('local');});}
 function confirmClearDevice(){
   const unsynced=cloud.hasUnsyncedChanges();
   modal('Sign out and clear this device?',`<p>This removes this account’s saved kitchen and any guest kitchen from this browser. Your synced kitchen and calendar subscription stay in your account.</p>${unsynced?'<p class="form-error">You have changes that haven’t synced. Download a backup or cancel and sync first. Clearing this device discards those changes.</p>':''}<div class="form-actions"><button class="button" id="cancel-device-clear">Cancel</button><button class="button" id="backup-before-clear">Download backup</button><button class="button primary" id="confirm-device-clear">${unsynced?'Discard changes, clear and sign out':'Clear and sign out'}</button></div>`);
   on('cancel-device-clear',settings);
-  on('backup-before-clear',()=>downloadKitchen(state));
+  on('backup-before-clear',()=>downloadKitchen(backupState()));
   on('confirm-device-clear',()=>logout({clearDevice:true,discardUnsynced:unsynced}));
 }
 async function logout(options={}){
