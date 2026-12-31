@@ -4,6 +4,10 @@ A responsive kitchen app with pantry audits, recipes, weekly meal plans, a calen
 
 The app now uses **Next.js + Prisma 7 + PostgreSQL (Neon)**, is configured for **Vercel**, and uses **pnpm**. Better Auth handles account creation, email/password login, sessions, logout, and optional password recovery. No separate authentication subscription is required for sign-in.
 
+## Android app
+
+The [Android project](android/README.md) packages the live site as an installable app for Android 7.0 and newer. It uses the same accounts, shared kitchens, and offline shopping list.
+
 ## Local preview
 
 Use Node.js 22.12+ and pnpm 10.34.0 (pinned in `package.json`).

@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.stocksimmer.kitchen",
+      "sha256_cert_fingerprints": [
+        "B8:AC:22:90:0F:EC:CD:10:C2:60:ED:6A:2C:E6:BA:DF:D9:12:C6:51:F9:DA:D3:FE:82:98:A3:04:6B:A5:9C:31"
+      ]
+    }
+  }
+]
