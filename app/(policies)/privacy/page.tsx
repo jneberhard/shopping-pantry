@@ -21,7 +21,7 @@ export default function PrivacyPage() {
 
       <h2>Security and your choices</h2>
       <p>The site uses HTTPS, limits repeated sign-in attempts, and checks that the signed-in account owns the kitchen or is a current member before serving or accepting its saved data. When password recovery is available, a successful reset ends existing sessions.</p>
-      <p>Use <strong>Your kitchen</strong> to download a backup, manage your saved data, or sign out and clear local data on a shared browser. Clearing this device removes the browser copy. Synced data stays with your account until the data is removed from the account. The site currently has no self-service account deletion.</p>
+      <p>Use <strong>Your kitchen</strong> to download a backup, manage your saved data, or sign out and clear local data on a shared browser. You can also download your personal kitchen and delete your account there. Deleting your account removes the personal kitchen you own, closes its calendar links, revokes your sessions, and ends your memberships. Kitchens you joined keep the edits you already saved there.</p>
     </article>
   );
 }

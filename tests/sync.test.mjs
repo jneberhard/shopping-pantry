@@ -173,3 +173,61 @@ test('each shared kitchen isolates offline check-outs and revocation clears only
   assert.ok(storage.getItem(personal.cacheKey()));
   assert.deepEqual(personal.checked([]),['item']);
 });
+
+test('deletion backup uses personal cloud and pending personal state while visiting a shared kitchen',async()=>{
+  const storage=memory(),user={id:'a'};
+  const base=emptyKitchen();
+  base.pantry=[item('on-device'),item('elsewhere')];
+  const edited=structuredClone(base),remote=structuredClone(base);
+  edited.pantry[0].quantity=2;remote.pantry[1].quantity=3;
+  const calls=[];
+  const sync=new KitchenSync({storage,kitchenId:'shared',fetcher:async(url,options)=>{
+    calls.push({url,options});
+    return response(200,{state:remote});
+  }});
+  sync.user=user;
+  sync.local={...emptyKitchen(),pantry:[item('only in shared')]};
+  sync.persist();
+  storage.setItem(sync.cacheKey(user.id,null),JSON.stringify({state:edited,base,revision:1}));
+  const personal=new KitchenSync({storage});personal.user=user;
+  personal.setShoppingCheck('personal-item',true);
+  sync.setShoppingCheck('shared-item',true);
+  clearTimeout(personal.timer);clearTimeout(sync.timer);
+  const backup=await sync.personalBackup();
+  assert.deepEqual(calls[0].options.headers,{'X-Kitchen-Account':user.id});
+  assert.deepEqual(backup.state.pantry,[item('on-device',2),item('elsewhere',3)]);
+  assert.deepEqual(backup.state.checked,['personal-item']);
+});
+
+test('failed deletion preserves local data and confirmed deletion clears only the current account',async()=>{
+  const storage=memory(),user={id:'a'};
+  let deleted=false;
+  const sync=new KitchenSync({storage,kitchenId:'shared',fetcher:async(url,options)=>{
+    assert.equal(url,'/api/auth/delete-kitchen-account');
+    assert.equal(options.headers['X-Kitchen-Account'],user.id);
+    assert.deepEqual(JSON.parse(options.body),{password:'example password',confirmation:'DELETE'});
+    return deleted?response(200,{deleted:true}):response(400,{code:'INVALID_PASSWORD'});
+  }});
+  sync.user=user;
+  const sharedKey=sync.cacheKey(),ownKey=sync.cacheKey(user.id,null);
+  sync.persist();
+  storage.setItem(ownKey,'personal backup');
+  storage.setItem(sync.cacheKey('b',null),'other account backup');
+  storage.setItem('pantry-table-v1','guest backup');
+  storage.setItem(offlineSessionKey,JSON.stringify({accountId:user.id,kitchenId:'shared',expiresAt:Date.now()+60000}));
+  sync.setShoppingCheck('shared-item',true);
+  clearTimeout(sync.timer);
+  await assert.rejects(sync.deleteAccount('example password','DELETE'),/password did not match/);
+  assert.ok(storage.getItem(sharedKey));
+  assert.ok(storage.getItem(offlineSessionKey));
+  assert.equal(sync.changes().length,1);
+  deleted=true;
+  assert.deepEqual(await sync.deleteAccount('example password','DELETE'),{cleared:true});
+  assert.equal(sync.user,null);
+  assert.equal(storage.getItem(sharedKey),null);
+  assert.equal(storage.getItem(ownKey),null);
+  assert.equal(storage.getItem(offlineSessionKey),null);
+  assert.equal(sync.changes(user.id,'shared').length,0);
+  assert.equal(storage.getItem(sync.cacheKey('b',null)),'other account backup');
+  assert.equal(storage.getItem('pantry-table-v1'),'guest backup');
+});

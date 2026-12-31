@@ -322,8 +322,8 @@ function purchase(){
 }
 
 function settings(){
-modal('Your kitchen, your data',`<p>${cloud?.user?'Signed in as '+esc(cloud.user.email)+'. Your kitchen syncs through your account.':'Explore on this device, or sign in to keep your kitchen in sync across devices.'}</p>${cloud?.user&&cloud.verification?(cloud.user.emailVerified?'<p class="help-text">Email verified.</p>':'<p class="help-text">Email not verified. <button class="text-button" id="send-verification">Send a verification link</button></p><p id="verification-message" role="status"></p>'):''}<div class="settings-actions">${cloud?.user?'<button class="button" id="manage-kitchens">Kitchens</button><button class="button" id="account-signout">Sign out</button><button class="button" id="account-clear-device">Sign out and clear this device</button>'+(cloud.kitchenId?'':'<button class="button" id="import-device">Import this device’s kitchen</button>')+'':'<button class="button primary" id="account-signin">Sign in & sync</button>'}<button class="button" id="export">Download backup</button>${cloud?.kitchenId?'':'<button class="button" id="import">Restore backup</button><input id="import-file" type="file" accept="application/json" hidden>'}</div><p class="help-text">Pantry stock updates when you edit it, put shopping away, or check off a meal as made.</p>`);
-on('manage-kitchens',()=>manageKitchens());on('export',()=>downloadKitchen(backupState()));on('account-signin',()=>authForm());on('account-signout',()=>logout());on('account-clear-device',confirmClearDevice);on('send-verification',sendVerification);
+modal('Your kitchen, your data',`<p>${cloud?.user?'Signed in as '+esc(cloud.user.email)+'. Your kitchen syncs through your account.':'Explore on this device, or sign in to keep your kitchen in sync across devices.'}</p>${cloud?.user&&cloud.verification?(cloud.user.emailVerified?'<p class="help-text">Email verified.</p>':'<p class="help-text">Email not verified. <button class="text-button" id="send-verification">Send a verification link</button></p><p id="verification-message" role="status"></p>'):''}<div class="settings-actions">${cloud?.user?'<button class="button" id="manage-kitchens">Kitchens</button><button class="button" id="account-signout">Sign out</button><button class="button" id="account-clear-device">Sign out and clear this device</button><button class="text-button danger" id="account-delete">Delete account</button>'+(cloud.kitchenId?'':'<button class="button" id="import-device">Import this device’s kitchen</button>')+'':'<button class="button primary" id="account-signin">Sign in & sync</button>'}<button class="button" id="export">Download backup</button>${cloud?.kitchenId?'':'<button class="button" id="import">Restore backup</button><input id="import-file" type="file" accept="application/json" hidden>'}</div><p class="help-text">Pantry stock updates when you edit it, put shopping away, or check off a meal as made.</p>`);
+on('manage-kitchens',()=>manageKitchens());on('account-delete',beginAccountDeletion);on('export',()=>downloadKitchen(backupState()));on('account-signin',()=>authForm());on('account-signout',()=>logout());on('account-clear-device',confirmClearDevice);on('send-verification',sendVerification);
 on('import-device',()=>{let saved;try{saved=JSON.parse(localStorage.getItem('pantry-table-v1'));validateBackup(saved);validateIds(saved);}catch{toast('There is no saved guest kitchen to import on this device.');return;}confirmAction('Import this device’s kitchen?','This replaces your account’s kitchen with the guest kitchen saved in this browser. Export your current kitchen first if you want to keep a backup.',()=>replaceKitchen(saved));});
 const importFile=$('#import-file');
 on('import',()=>importFile?.click());if(importFile)importFile.onchange=async e=>{try{const file=e.target.files[0];if(file.size>4000000)throw Error();const data=JSON.parse(await file.text());validateBackup(data);validateIds(data);confirmAction('Restore this backup?','This replaces the current kitchen, including its synced copy when signed in.',()=>{replaceKitchen(data);toast('Kitchen restored.');});}catch{toast('That backup is not a valid Stock & Simmer file.');}};
@@ -595,6 +595,80 @@ async function logout(options={}){
     toast(options.clearDevice?(cleared?'Signed out. Your kitchen was cleared from this device.':'Signed out, but the browser could not clear all saved kitchen data.'):'Signed out. This device’s guest kitchen is open.');
   }catch(e){toast(e.message);}
 }
+
+function beginAccountDeletion(){
+  if(!cloud.user)return;
+  modal('Delete your account',`
+    <p>Download a backup of your personal kitchen before deleting your account.</p>
+    <p>Deleting your account permanently removes your personal kitchen, closes its calendar links, and signs you out on every device. Kitchens you joined and the edits saved in them stay with their owners.</p>
+    ${cloud.hasUnsyncedChanges({allKitchens:true})?'<p class="form-error">This device has unsynced changes. Sync any shared kitchen edits you want to keep before deleting.</p>':''}
+    <div class="settings-actions">
+      <button class="button" id="deletion-backup">Download personal kitchen backup</button>
+      <button class="button" id="deletion-cloud-backup" hidden>Download cloud copy</button>
+    </div>
+    <p id="deletion-backup-status" class="help-text" role="status"></p>
+    <div class="form-actions"><button class="button" id="cancel-account-deletion">Cancel</button><button class="button primary" id="continue-account-deletion">Continue to deletion</button></div>`);
+  on('cancel-account-deletion',settings);
+  on('continue-account-deletion',confirmAccountDeletion);
+  on('deletion-backup',async()=>{
+    const button=$('#deletion-backup'),status=$('#deletion-backup-status'),cloudCopy=$('#deletion-cloud-backup');
+    button.disabled=true;
+    status.textContent='Preparing your backup…';
+    try{
+      const backup=await cloud.personalBackup();
+      if(!button.isConnected)return;
+      downloadKitchen(backup.state,'stock-and-simmer-personal-kitchen.json');
+      cloudCopy.hidden=!backup.cloud;
+      cloudCopy.onclick=backup.cloud?()=>downloadKitchen(backup.cloud,'stock-and-simmer-personal-kitchen-cloud.json'):null;
+      status.textContent=backup.cloud?'This device’s copy is ready. Download the cloud copy as well to keep both versions.'
+        :backup.deviceOnly?'The copy saved on this device is ready. It may be missing changes from other devices.'
+        :'Your personal kitchen backup is ready.';
+    }catch(error){if(button.isConnected)status.textContent=error.message;}
+    finally{button.disabled=false;}
+  });
+}
+
+function confirmAccountDeletion(){
+  const account=cloud.user;
+  if(!account)return;
+  modal('Confirm account deletion',`
+    <form id="delete-account-form">
+      <p>Permanently delete the account <strong>${esc(account.email)}</strong> and its personal kitchen?</p>
+      ${field('Current password','<input name="password" type="password" autocomplete="current-password" maxlength="128" required>')}
+      ${field('Type DELETE to confirm','<input name="confirmation" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" pattern="DELETE" required>')}
+      <p id="delete-account-error" class="form-error" role="alert"></p>
+      <div class="form-actions">
+        <button type="button" class="button" id="back-to-delete-backup">Back to backup</button>
+        <button class="button danger-button" type="submit">Delete account permanently</button>
+      </div>
+    </form>`);
+  on('back-to-delete-backup',beginAccountDeletion);
+  const form=$('#delete-account-form'),error=$('#delete-account-error'),button=form.querySelector('[type=submit]');
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    if(button.disabled||cloud.user?.id!==account.id)return;
+    const fields=new FormData(form);
+    button.disabled=true;
+    error.textContent='';
+    try{
+      const {cleared}=await cloud.deleteAccount(String(fields.get('password')),String(fields.get('confirmation')));
+      if(!cloud.user){
+        cloud.kitchenId=null;
+        cloud.kitchenName='Your kitchen';
+        view='home';
+        const url=new URL(location.href);
+        url.searchParams.delete('kitchen');
+        url.searchParams.delete('view');
+        url.searchParams.delete('week');
+        history.replaceState(history.state,'',url);
+        render();
+      }
+      toast(cleared?'Your account and personal kitchen were deleted.':'Your account was deleted. This browser could not clear all saved data.');
+    }catch(failure){if(form.isConnected)error.textContent=failure.message;}
+    finally{button.disabled=false;}
+  };
+}
+
 function authForm(){location.assign('/login');}
 async function sendVerification(){
   const account=cloud.user,button=$('#send-verification');

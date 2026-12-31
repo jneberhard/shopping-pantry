@@ -11,11 +11,12 @@ const setup=await (await request('/api/setup')).json();
 assert.equal(setup.configured,true,'Start a test app with its disposable database configured.');
 assert.equal(setup.recovery,false,'Disable email delivery when creating test accounts.');
 async function create(name){
-  const result=await request('/api/auth/sign-up/email',{body:{name,email:`${name}-${randomUUID()}@example.test`,password:randomUUID()}});
+  const email=`${name}-${randomUUID()}@example.test`,password=randomUUID();
+  const result=await request('/api/auth/sign-up/email',{body:{name,email,password}});
   assert.ok(result.ok,'A test account should be created.');
   const cookie=result.headers.getSetCookie().map(value=>value.split(';')[0]).join('; ');
   const {user}=await result.json();
-  return {cookie,account:user.id};
+  return {cookie,account:user.id,email,password};
 }
 const [a,b]=await Promise.all([create('kitchen-one'),create('kitchen-two')]);
 assert.notEqual(a.account,b.account);
@@ -73,3 +74,27 @@ assert.equal((await request('/api/auth/sign-out',{...a,body:{}})).status,200);
 assert.equal((await request(kitchen,a)).status,401,'Revoked session must not read its kitchen.');
 assert.equal((await request(kitchen,b)).status,200,'Signing out must not affect another account.');
 console.log('Account isolation, invite acceptance, shared editing, access removal, calendar revocation, and sign-out passed.');
+
+async function signIn({email,password,account}){
+  const result=await request('/api/auth/sign-in/email',{body:{email,password}});
+  assert.equal(result.status,200);
+  return {cookie:result.headers.getSetCookie().map(value=>value.split(';')[0]).join('; '),account};
+}
+const aAgain=await signIn(a),aOtherSession=await signIn(a);
+const stay=(await (await request(kitchen,b)).json()).state;
+const stayLink=(await (await request(subscription,{...b,body:{}})).json()).url;
+const deletedLink=(await (await request(subscription,{...aAgain,body:{}})).json()).url;
+const bInvite=await request(sharing,{...b,body:{action:'invite'}});
+assert.equal(bInvite.status,201);
+const bToken=new URL((await bInvite.json()).url).hash.slice(1);
+assert.equal((await request(sharing,{...aAgain,body:{action:'join',token:bToken}})).status,200);
+const deletion='/api/auth/delete-kitchen-account';
+assert.equal((await request(deletion,{...aAgain,body:{password:'wrong-password',confirmation:'DELETE'}})).status,400);
+assert.equal((await request(deletion,{...aAgain,body:{password:a.password,confirmation:'DELETE'}})).status,200);
+assert.equal((await request(kitchen,aAgain)).status,401);
+assert.equal((await request(kitchen,aOtherSession)).status,401);
+assert.equal((await fetch(deletedLink,{redirect:'manual'})).status,404);
+assert.equal((await fetch(stayLink,{redirect:'manual'})).status,200);
+assert.deepEqual((await (await request(kitchen,b)).json()).state,stay);
+assert.deepEqual((await (await request(sharing,b)).json()).members,[]);
+console.log('Account deletion revoked both sessions and the personal calendar, and preserved the joined kitchen.');

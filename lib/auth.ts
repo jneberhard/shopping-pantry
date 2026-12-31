@@ -2,6 +2,7 @@ import { after } from 'next/server';
 import { betterAuth } from 'better-auth';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
 import { getDb } from './db';
+import { accountDeletion } from './account-deletion';
 import { cloudConfigured, recoveryConfigured, verificationConfigured, verificationRequired } from './config';
 
 let instance: ReturnType<typeof createAuth> | undefined;
@@ -28,6 +29,7 @@ function createAuth() {
     baseURL:process.env.BETTER_AUTH_URL,
     trustedOrigins:[new URL(process.env.BETTER_AUTH_URL!).origin],
     database:prismaAdapter(getDb(),{provider:'postgresql'}),
+    plugins:[accountDeletion],
     emailAndPassword:{
       enabled:true, minPasswordLength:12, maxPasswordLength:128,
       revokeSessionsOnPasswordReset:true,resetPasswordTokenExpiresIn:60*30,
@@ -43,7 +45,7 @@ function createAuth() {
       },
     }}:{}),
     session:{expiresIn:60*60*24*30,updateAge:60*60*24},
-    rateLimit:{enabled:true,storage:'database',window:60,max:60,customRules:{'/sign-in/email':{window:60,max:10},'/sign-up/email':{window:60,max:5},'/request-password-reset':{window:60,max:3},'/reset-password':{window:60,max:5},'/send-verification-email':{window:60,max:3}}},
+    rateLimit:{enabled:true,storage:'database',window:60,max:60,customRules:{'/sign-in/email':{window:60,max:10},'/sign-up/email':{window:60,max:5},'/request-password-reset':{window:60,max:3},'/reset-password':{window:60,max:5},'/send-verification-email':{window:60,max:3},'/delete-kitchen-account':{window:60,max:5}}},
     advanced:{ipAddress:{ipAddressHeaders:process.env.VERCEL?['x-vercel-forwarded-for']:[]}},
   });
 }

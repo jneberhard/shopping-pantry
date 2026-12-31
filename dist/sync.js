@@ -94,7 +94,8 @@ export class KitchenSync {
   forgetSession(accountId){
     try{
       if(!accountId||offlineSession(this.storage)?.accountId===accountId)this.storage.removeItem(offlineSessionKey);
-    }catch{}
+      return true;
+    }catch{return false;}
   }
   readCache(accountId,kitchenId=this.kitchenId){
     try{
@@ -171,7 +172,7 @@ export class KitchenSync {
         method:'PUT',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({revision:this.revision,state:sent}),
       }:{headers});
       if(generation!==this.generation)return;
-      if(response.status===401){this.forgetSession(accountId);if(this.cachedSession)this.leaveAccount();this.notify('reauth');return;}
+      if(response.status===401){this.forgetSession(accountId);this.leaveAccount();this.notify('reauth');return;}
       if(response.status===412){this.forgetSession(accountId);this.leaveAccount();await this.start();return;}
       if(response.status===403&&this.kitchenId){this.revokeAccess(accountId);return;}
       if(response.status===400||response.status===413){this.notify('invalid');return;}
@@ -232,6 +233,63 @@ export class KitchenSync {
       });
     }catch{return true;}
   }
+  async personalBackup(){
+    const accountId=this.user?.id;
+    if(!accountId)throw new Error('Sign in to download your personal kitchen.');
+    let response;
+    try{response=await this.request('/api/kitchen',{headers:{'X-Kitchen-Account':accountId}});}catch{}
+    if(this.user?.id!==accountId||response?.status===401||response?.status===412){
+      throw new Error('Sign in again to download your personal kitchen.');
+    }
+    const remote=response?.ok?await response.json():null;
+    if(this.user?.id!==accountId)throw new Error('Your signed-in account changed. Try again.');
+    const cached=!this.kitchenId&&this.storageFailed?{state:this.local,base:this.base}:this.readCache(accountId,null);
+    const changes=this.changes(accountId,null);
+    function backup(state){return {...state,checked:applyShoppingChecks(state.checked,changes)};}
+    if(!remote?.state){
+      if(!cached)throw new Error('Connect to the internet to download your personal kitchen.');
+      return {state:backup(cached.state),deviceOnly:true};
+    }
+    if(!cached)return {state:backup(remote.state)};
+    const merged=mergeKitchen(cached.base,cached.state,remote.state);
+    if(merged.conflicts.length)return {state:backup(cached.state),cloud:remote.state};
+    return {state:backup(merged.state)};
+  }
+  finishSignOut(accountId,{clearDevice=false,deleted=false}={}){
+    let cleared=this.forgetSession(accountId);
+    if(clearDevice||deleted){
+      try{
+        const caches=[this.cacheKey(accountId,null),...this.accountCacheKeys(accountId)];
+        if(clearDevice)caches.push('pantry-table-v1');
+        for(const cache of caches)try{this.storage.removeItem(cache);}catch{cleared=false;}
+      }catch{cleared=false;}
+    }
+    // Other tabs must drop the old account and any in-flight updates.
+    try{this.storage.setItem('pantry-table-session-event',JSON.stringify({accountId,clearDevice,deleted,when:Date.now()}));}catch{cleared=false;}
+    if(this.user?.id===accountId)this.leaveAccount();
+    return {cleared};
+  }
+  async deleteAccount(password,confirmation){
+    const accountId=this.user?.id;
+    if(!accountId)throw new Error('Sign in again to delete your account.');
+    if(this.signingOut)throw new Error('Wait for the current account request to finish.');
+    this.signingOut=true;
+    try{
+      let response;
+      try{
+        response=await this.request('/api/auth/delete-kitchen-account',{
+          method:'POST',headers:{'Content-Type':'application/json','X-Kitchen-Account':accountId},
+          body:JSON.stringify({password,confirmation}),
+        });
+      }catch{throw new Error('Could not confirm deletion. Check your connection and sign in again if the account still exists.');}
+      const result=await response.json().catch(()=>null);
+      if(response.status===429)throw new Error('Too many attempts. Wait a minute and try again.');
+      if(response.status===401)throw new Error('Sign in again to delete your account.');
+      if(result?.code==='INVALID_PASSWORD')throw new Error('The current password did not match.');
+      if(!response.ok||result?.deleted!==true)throw new Error('Could not delete your account. Try again shortly.');
+      return this.finishSignOut(accountId,{deleted:true});
+    }finally{this.signingOut=false;}
+  }
   async signOut({clearDevice=false,discardUnsynced=false}={}){
     if(this.signingOut||this.busy)throw new Error('Wait for syncing to finish, then try again.');
     if(this.hasUnsyncedChanges({allKitchens:true})&&!(clearDevice&&discardUnsynced))throw new Error('Changes have not synced. Wait for sync, or back up your kitchen before clearing this device.');
@@ -241,16 +299,8 @@ export class KitchenSync {
     try{
       const response=await this.request('/api/auth/sign-out',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
       if(!response.ok)throw new Error('Could not sign out. Please try again.');
-      let cleared=clearDevice;
-      this.forgetSession(accountId);
-      if(clearDevice){
-        const caches=this.accountCacheKeys(accountId);
-        for(const cache of [this.cacheKey(accountId,null),'pantry-table-v1',...caches])try{this.storage.removeItem(cache);}catch{cleared=false;}
-      }
-      // Tell other tabs to drop this account from memory, even if there was no saved cache.
-      try{this.storage.setItem('pantry-table-session-event',JSON.stringify({accountId,clearDevice,when:Date.now()}));}catch{}
-      this.leaveAccount();
-      return {cleared};
+      const {cleared}=this.finishSignOut(accountId,{clearDevice});
+      return {cleared:clearDevice&&cleared};
     }finally{this.signingOut=false;}
   }
 }

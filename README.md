@@ -77,7 +77,7 @@ Use a separate Neon branch/database and secret for development and preview deplo
 - Signed-in edits save locally first, then sync. The complete kitchen is validated and written in one transaction with an optimistic revision check. Independent record edits merge; edits to the same record pause for an explicit choice with both backups available.
 - Open Stock & Simmer while connected to save the app files and your shopping list on this browser. When **Available offline on this device** appears on the shopping list, reopening the site without a connection opens the saved list. Check-offs are saved locally and sync when the site is open again with a connection and the same account is signed in. Signing out hides the account’s offline list. Clearing browser data can remove changes that haven’t synced.
 - Sync currently replaces the household's records atomically per revision. This is suitable for the initial bounded kitchen dataset; incremental per-record writes can replace it as usage grows.
-- Self-service account deletion is not implemented yet. Configure and test recovery and email verification before onboarding users.
+- Use **Your kitchen → Delete account** to download a personal kitchen backup and confirm deletion using the current password. Account deletion removes the personal kitchen, its calendar link and invites, all sessions, and the user’s memberships. Kitchens owned by other accounts keep their records and calendar links.
 
 ## Shared kitchens
 

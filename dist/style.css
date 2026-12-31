@@ -35,3 +35,8 @@
 .kitchen-invite-link{display:flex;align-items:flex-end;gap:8px;margin-top:10px}
 .kitchen-invite-link .field{flex:1;min-width:0;margin:0}
 #kitchen-sharing h3{font-size:15px;margin:18px 0 6px}
+
+.danger-button{background:#a32c2c;border-color:#a32c2c;color:white}
+.danger-button:hover:not(:disabled){background:#862424;border-color:#862424}
+
+#deletion-cloud-backup[hidden]{display:none}
