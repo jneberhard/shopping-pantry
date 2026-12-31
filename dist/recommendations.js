@@ -2,7 +2,7 @@ import {base, normalize, stockFor} from './logic.js';
 
 const tolerance = 1e-8;
 
-export function recommendRecipes(pantry, recipes, today) {
+export function assessRecipes(pantry, recipes, today) {
   const stockByName = new Map();
   for (const item of pantry) {
     if (item.quantity <= 0 || (today && item.expiry && item.expiry < today)) continue;
@@ -15,7 +15,7 @@ export function recommendRecipes(pantry, recipes, today) {
     rows.sort((a, b) => Number(b.useSoon === true) - Number(a.useSoon === true));
   }
 
-  const ready = [], almost = [];
+  const assessments = [];
   for (const recipe of recipes) {
     const remainingByRow = new Map();
     const missing = new Map(), useSoon = new Map();
@@ -37,16 +37,19 @@ export function recommendRecipes(pantry, recipes, today) {
       }
       if (remaining > tolerance) missing.set(key, ingredient.name);
     }
-    const result = {recipe, missing: [...missing.values()], useSoon: [...useSoon.values()]};
-    if (missing.size === 0) ready.push(result);
-    else if (missing.size <= 2) almost.push(result);
+    assessments.push({recipe, missing: [...missing.values()], useSoon: [...useSoon.values()]});
   }
+  return assessments;
+}
 
+export function recommendRecipes(pantry, recipes, today) {
+  const assessments = assessRecipes(pantry, recipes, today);
   const priority = (a, b) =>
     b.useSoon.length - a.useSoon.length || a.recipe.minutes - b.recipe.minutes ||
     a.recipe.name.localeCompare(b.recipe.name) || a.recipe.id.localeCompare(b.recipe.id);
   return {
-    ready: ready.sort(priority),
-    almost: almost.sort((a, b) => a.missing.length - b.missing.length || priority(a, b)),
+    ready: assessments.filter(row => row.missing.length === 0).sort(priority),
+    almost: assessments.filter(row => row.missing.length > 0 && row.missing.length <= 2)
+      .sort((a, b) => a.missing.length - b.missing.length || priority(a, b)),
   };
 }

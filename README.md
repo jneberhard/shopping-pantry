@@ -132,6 +132,10 @@ In **My pantry**, use **Scan to add** or **Scan to remove**. Start the camera an
 
 The first time you add a code, enter its product details. The app remembers these in your own kitchen, even if you use up or remove every package. It does not contact an external product catalog or transmit camera frames. A web camera requires a secure origin (HTTPS, or localhost for testing). Apply the additive pantry-barcodes migration before deploying.
 
+## Suggest dinners for a week
+
+Open **Meal planner**, choose a week, and select **Suggest dinners**. The planner suggests up to three saved recipes for upcoming, empty dinner slots. It prioritizes available **Use Soon** ingredients, accounts for meals already planned that week, and uses each recipe’s listed servings. Include or swap each dinner, review the grocery changes, and add the selected meals to the plan. Existing dinners stay in place.
+
 ## Google Calendar and Apple Calendar
 
 On the Calendar screen, choose **Connect a calendar** while signed in. Create a private subscription link, then in Google Calendar on the web choose **Other calendars → + → From URL**, paste the link, and add it. Apple Calendar also supports subscription URLs and the `webcal:` link. See [Google's subscription instructions](https://support.google.com/calendar/answer/37100?hl=en).

@@ -40,3 +40,16 @@
 .danger-button:hover:not(:disabled){background:#862424;border-color:#862424}
 
 #deletion-cloud-backup[hidden]{display:none}
+
+.weekly-dinners{display:grid;gap:12px;margin-top:16px}
+.weekly-dinner{border:1px solid var(--line);border-radius:10px;padding:12px 14px 14px;min-width:0;margin:0}
+.weekly-dinner legend{font-size:12px;font-weight:750;color:#315846;padding:0 6px}
+.weekly-dinner-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+.weekly-dinner-top strong{display:block;font-size:15px;overflow-wrap:anywhere}
+.weekly-dinner-top small{display:block;margin-top:4px;color:var(--muted);font-size:12px}
+.weekly-dinner-top .made-check{flex-shrink:0;margin:0}
+.weekly-dinner .field{margin:10px 0 0}
+.weekly-dinner .weekly-use-soon{font-size:12px;color:#315846;margin:8px 0 0}
+.weekly-dinner .help-text{margin:8px 0 0}
+.weekly-plan-actions{flex-wrap:wrap}
+#weekly-refresh[hidden]{display:none}

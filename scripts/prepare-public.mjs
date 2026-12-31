@@ -13,7 +13,7 @@ for(const name of ['browser','library'])await cp(`node_modules/@zxing/${name}/LI
 const offlineAssets = [
   '/offline-shopping.html', '/app.js', '/sync.js', '/shopping-offline.js',
   '/logic.js', '/seed.js', '/units.js', '/barcodes.js', '/grocery-aisles.js',
-  '/recommendations.js', '/purchases.js', '/cooking.js',
+  '/recommendations.js', '/weekly-planner.js', '/purchases.js', '/cooking.js',
   '/style.css', '/sync.css', '/icon.svg', '/manifest.webmanifest',
 ];
 const workerTemplate = await readFile('scripts/service-worker.js', 'utf8');
