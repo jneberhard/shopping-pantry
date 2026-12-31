@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 const origin=new URL(process.env.PANTRY_TEST_ORIGIN||'http://127.0.0.1:3001');
 assert.ok(['127.0.0.1','localhost','[::1]'].includes(origin.hostname)&&origin.protocol==='http:','Use a disposable loopback app.');
-const request=(path,{cookie,account,body,method=body===undefined?'GET':'POST'}={})=>fetch(new URL(path,origin),{
-  method,redirect:'manual',headers:{origin:origin.origin,...(cookie?{cookie}:{}),...(account?{'X-Kitchen-Account':account}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body),
+const request=(path,{cookie,account,household,body,method=body===undefined?'GET':'POST'}={})=>fetch(new URL(path,origin),{
+  method,redirect:'manual',headers:{origin:origin.origin,...(cookie?{cookie}:{}),...(account?{'X-Kitchen-Account':account}:{}),...(household?{'X-Kitchen-Id':household}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body),
 });
 const setup=await (await request('/api/setup')).json();
 assert.equal(setup.configured,true,'Start a test app with its disposable database configured.');
@@ -48,7 +48,28 @@ assert.equal((await request(subscription,{...b,account:a.account,method:'DELETE'
 assert.equal((await fetch(link,{redirect:'manual'})).status,200);
 assert.equal((await request(subscription,{...a,method:'DELETE'})).status,200);
 assert.equal((await fetch(link,{redirect:'manual'})).status,404);
+
+const sharing='/api/kitchens';
+const shared={...b,household:privateKitchen.householdId};
+assert.equal((await request(kitchen,shared)).status,403);
+const invitation=await request(sharing,{...a,body:{action:'invite'}});
+assert.equal(invitation.status,201);
+const token=new URL((await invitation.json()).url).hash.slice(1);
+assert.equal((await request(sharing,{...a,body:{action:'join',token}})).status,409);
+assert.equal((await request(sharing,{...b,body:{action:'join',token}})).status,200);
+const sharedKitchen=await (await request(kitchen,shared)).json();
+assert.equal(sharedKitchen.state.pantry[0].name,'Test lentils');
+assert.equal((await request(subscription,shared)).status,403);
+sharedKitchen.state.checked=[extra.week+'|'+extra.key];
+assert.equal((await request(kitchen,{...shared,method:'PUT',body:{revision:sharedKitchen.revision,state:sharedKitchen.state}})).status,200);
+assert.deepEqual((await (await request(kitchen,a)).json()).state.checked,sharedKitchen.state.checked);
+assert.deepEqual((await (await request(kitchen,b)).json()).state.checked,[]);
+assert.equal((await request(sharing,{...a,method:'DELETE',body:{action:'remove-member',id:b.account}})).status,200);
+assert.equal((await request(kitchen,shared)).status,403);
+assert.equal((await request(kitchen,{...shared,method:'PUT',body:{revision:sharedKitchen.revision,state:sharedKitchen.state}})).status,403);
+assert.equal((await request(sharing,{...b,body:{action:'join',token}})).status,404);
+
 assert.equal((await request('/api/auth/sign-out',{...a,body:{}})).status,200);
 assert.equal((await request(kitchen,a)).status,401,'Revoked session must not read its kitchen.');
 assert.equal((await request(kitchen,b)).status,200,'Signing out must not affect another account.');
-console.log('Two isolated test accounts, stale-tab request checks, calendar link revocation and sign-out passed.');
+console.log('Account isolation, invite acceptance, shared editing, access removal, calendar revocation, and sign-out passed.');

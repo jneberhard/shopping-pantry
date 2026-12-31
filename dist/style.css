@@ -26,3 +26,12 @@
 .offline-shop-header h1{font-size:clamp(25px,6vw,35px);margin:0;line-height:1.15}
 .offline-shop #offline-sync-note{min-height:1.4em;margin:0 0 20px;color:#315846;font-size:14px}
 .offline-shop .toolbar{margin-bottom:16px}
+
+.kitchen-access-list{list-style:none;margin:12px 0 18px;padding:0}
+.kitchen-access-list li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}
+.kitchen-access-list li>span{overflow-wrap:anywhere;min-width:0}
+.kitchen-access-list small{display:block;margin-top:3px;color:var(--muted)}
+.kitchen-access-list .button{flex-shrink:0;text-decoration:none}
+.kitchen-invite-link{display:flex;align-items:flex-end;gap:8px;margin-top:10px}
+.kitchen-invite-link .field{flex:1;min-width:0;margin:0}
+#kitchen-sharing h3{font-size:15px;margin:18px 0 6px}

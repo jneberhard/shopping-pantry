@@ -148,3 +148,28 @@ test('clearing the device removes offline access and queued checks for the signe
   assert.deepEqual(sync.changes('a'),[]);
   assert.equal(sync.restoreOffline(),false);
 });
+
+test('each shared kitchen isolates offline check-outs and revocation clears only that scope',async()=>{
+  const storage=memory(),user={id:'visitor'},kitchenId='shared-home';
+  const personal=new KitchenSync({storage});personal.user=user;
+  const shared=new KitchenSync({storage,kitchenId,fetcher:async(url,options)=>{
+    assert.equal(url,'/api/kitchen');
+    assert.equal(options.headers['X-Kitchen-Account'],user.id);
+    assert.equal(options.headers['X-Kitchen-Id'],kitchenId);
+    return response(403,{error:'KITCHEN_ACCESS_REMOVED'});
+  }});
+  shared.user=user;
+  personal.setShoppingCheck('item',true);
+  shared.setShoppingCheck('item',false);
+  clearTimeout(personal.timer);clearTimeout(shared.timer);
+  personal.persist();shared.persist();
+  assert.notEqual(shared.cacheKey(),personal.cacheKey());
+  assert.deepEqual(personal.checked([]),['item']);
+  assert.deepEqual(shared.checked(['item']),[]);
+  await shared.sync();
+  assert.equal(shared.status,'revoked');
+  assert.equal(storage.getItem(shared.cacheKey()),null);
+  assert.equal(shared.changes().length,0);
+  assert.ok(storage.getItem(personal.cacheKey()));
+  assert.deepEqual(personal.checked([]),['item']);
+});

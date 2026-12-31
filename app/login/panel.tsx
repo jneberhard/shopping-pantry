@@ -7,8 +7,11 @@ export default function AccountPanel({configured,recovery,verifyBeforeSignIn}:{c
   const [mode,setMode]=useState<Mode>('signin');
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[showPassword,setShowPassword]=useState(false);
   const [resetToken,setResetToken]=useState('');
+  const [joining,setJoining]=useState(false);
   useEffect(()=>{
     const params=new URLSearchParams(location.search);
+    const returnToInvite=params.get('next')==='join';
+    setJoining(returnToInvite);
     if(params.has('reset-password')){
       const token=params.get('token');
       if(token&&!params.has('error')){setResetToken(token);setMode('reset');}
@@ -17,7 +20,7 @@ export default function AccountPanel({configured,recovery,verifyBeforeSignIn}:{c
       if(params.has('error'))setError('That verification link is invalid or expired. Sign in to request a new one.');
       else setNotice('Email verification complete. You can sign in now.');
     }
-    if(params.has('reset-password')||params.has('email-verified'))history.replaceState(null,'',location.pathname);
+    if(params.has('reset-password')||params.has('email-verified'))history.replaceState(null,'',location.pathname+(returnToInvite?'?next=join':''));
   },[recovery]);
   function change(next:Mode){if(busy)return;setMode(next);setError('');setNotice('');setShowPassword(false);if(next!=='reset')setResetToken('');}
   async function submit(event:React.FormEvent<HTMLFormElement>){
@@ -25,9 +28,10 @@ export default function AccountPanel({configured,recovery,verifyBeforeSignIn}:{c
     setBusy(true);setError('');setNotice('');
     const data=Object.fromEntries(new FormData(event.currentTarget));
     const endpoint={signup:'sign-up/email',forgot:'request-password-reset',reset:'reset-password',signin:'sign-in/email'}[mode];
-    const callbackURL=location.origin+'/login?email-verified=1';
+    const returnHint=joining?'&next=join':'';
+    const callbackURL=location.origin+'/login?email-verified=1'+returnHint;
     const email=String(data.email||'').trim();
-    const body=mode==='forgot'?{email,redirectTo:location.origin+'/login?reset-password=1'}:mode==='reset'?{token:resetToken,newPassword:data.password}:{...data,email,callbackURL};
+    const body=mode==='forgot'?{email,redirectTo:location.origin+'/login?reset-password=1'+returnHint}:mode==='reset'?{token:resetToken,newPassword:data.password}:{...data,email,callbackURL};
     try{
       const response=await fetch('/api/auth/'+endpoint,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
       if(!response.ok){
@@ -40,7 +44,8 @@ export default function AccountPanel({configured,recovery,verifyBeforeSignIn}:{c
       if(mode==='reset'){setResetToken('');setShowPassword(false);setMode('signin');setNotice('Password updated. Sign in with your new password.');return;}
       if(mode==='signup'&&verifyBeforeSignIn){setMode('signin');setShowPassword(false);setNotice('Check your inbox to verify your email before signing in.');return;}
       try{localStorage.removeItem('pantry-table-offline-session');}catch{}
-      location.assign('/');
+      const inviteFragment=/^#[a-zA-Z0-9_-]{43}$/.test(location.hash)?location.hash:'';
+      location.assign(joining?'/join'+inviteFragment:'/');
     }catch{setError('We could not connect. Check your internet connection and try again.');}
     finally{setBusy(false);}
   }

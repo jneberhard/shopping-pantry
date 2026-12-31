@@ -18,6 +18,8 @@ model User {
   sessions      Session[]
   accounts      Account[]
   household     Household?
+  kitchenMemberships KitchenMember[]
+  redeemedKitchenInvites KitchenInvite[]
   @@map("users")
 }
 
@@ -74,7 +76,6 @@ model RateLimit {
   @@map("rate_limits")
 }
 
-// Each account owns one kitchen. Membership/invitations can extend this later.
 model Household {
   id           String @id @default(cuid())
   ownerId      String @unique
@@ -91,7 +92,36 @@ model Household {
   history      CookingRecord[]
   extras       ShoppingExtra[]
   checks       ShoppingCheck[]
+  members      KitchenMember[]
+  invites      KitchenInvite[]
   @@map("households")
+}
+
+model KitchenMember {
+  householdId String
+  userId      String
+  createdAt   DateTime @default(now())
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  user        User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([householdId, userId])
+  @@index([userId])
+  @@map("kitchen_members")
+}
+
+model KitchenInvite {
+  id           String @id @default(cuid())
+  householdId  String
+  tokenHash    String @unique
+  createdAt    DateTime @default(now())
+  expiresAt    DateTime
+  redeemedAt   DateTime?
+  redeemedById String?
+  household    Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  redeemedBy   User? @relation(fields: [redeemedById], references: [id], onDelete: SetNull)
+
+  @@index([householdId, expiresAt])
+  @@map("kitchen_invites")
 }
 
 model PantryItem {

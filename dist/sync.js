@@ -1,4 +1,4 @@
-import {applyShoppingChecks,offlineSession,offlineSessionKey,pendingShoppingChecks,shoppingCheckPrefix} from './shopping-offline.js';
+import {applyShoppingChecks,kitchenAccessEvent,offlineSession,offlineSessionKey,pendingShoppingChecks,sharedCachePrefix,shoppingCheckPrefix,storageKeys} from './shopping-offline.js';
 
 export const emptyKitchen=()=>({version:1,demo:false,pantry:[],recipes:[],plan:[],history:[],custom:[],checked:[],barcodeProducts:[]});
 const clone=value=>JSON.parse(JSON.stringify(value));
@@ -48,23 +48,29 @@ export function mergeKitchen(base,local,remote){
 }
 
 export class KitchenSync {
-  constructor({fetcher=globalThis.fetch.bind(globalThis),storage=globalThis.localStorage,onState=()=>{},onStatus=()=>{},onUser=()=>{}}={}){
-    Object.assign(this,{fetcher,storage,onState,onStatus,onUser});
+  constructor({fetcher=globalThis.fetch.bind(globalThis),storage=globalThis.localStorage,kitchenId=null,onState=()=>{},onStatus=()=>{},onUser=()=>{}}={}){
+    Object.assign(this,{fetcher,storage,kitchenId,onState,onStatus,onUser});
+    this.kitchenName='Your kitchen';this.sharedVerified=false;
     this.user=null;this.configured=false;this.recovery=false;this.status='checking';this.local=emptyKitchen();this.base=emptyKitchen();this.revision=0;this.dirty=false;this.busy=false;this.generation=0;this.conflict=null;this.signingOut=false;
   }
   notify(status){this.status=status;this.onStatus(status,this);}
-  cacheKey(accountId=this.user.id){return 'pantry-table-account-'+accountId;}
-  persist(){if(!this.user)return;try{this.storage.setItem(this.cacheKey(),JSON.stringify({state:this.local,base:this.base,revision:this.revision}));}catch{this.storageFailed=true;}}
+  cacheKey(accountId=this.user.id,kitchenId=this.kitchenId){
+    return kitchenId?sharedCachePrefix(accountId)+encodeURIComponent(kitchenId):'pantry-table-account-'+accountId;
+  }
+  kitchenHeaders(accountId=this.user.id){
+    return {'X-Kitchen-Account':accountId,...(this.kitchenId?{'X-Kitchen-Id':this.kitchenId}:{})};
+  }
+  persist(){if(!this.user)return;try{this.storage.setItem(this.cacheKey(),JSON.stringify({state:this.local,base:this.base,revision:this.revision,kitchenName:this.kitchenName}));}catch{this.storageFailed=true;}}
   async request(url,options={}){return this.fetcher(url,{...options,credentials:'same-origin',cache:'no-store',signal:AbortSignal.timeout(20000)});}
-  changes(accountId=this.user?.id){return accountId?pendingShoppingChecks(this.storage,accountId):[];}
+  changes(accountId=this.user?.id,kitchenId=this.kitchenId){return accountId?pendingShoppingChecks(this.storage,accountId,kitchenId):[];}
   checked(checked){return applyShoppingChecks(checked,this.changes());}
   setShoppingCheck(key,checked){
-    if(!this.user||this.signingOut)return false;
+    if(!this.user||this.signingOut||this.status==='revoked')return false;
     try{
       const previous=this.changes().filter(change=>change.key===key);
       const order=Math.max(Date.now(),(previous.at(-1)?.order??0)+1);
       // A new storage key prevents an older request from deleting a newer toggle.
-      this.storage.setItem(shoppingCheckPrefix(this.user.id)+crypto.randomUUID(),JSON.stringify({key,checked,order}));
+      this.storage.setItem(shoppingCheckPrefix(this.user.id,this.kitchenId)+crypto.randomUUID(),JSON.stringify({key,checked,order}));
       this.acknowledge(previous);
     }catch{return false;}
     this.notify(this.conflict?'conflict':this.status==='offline'?'offline':'pending');
@@ -72,12 +78,16 @@ export class KitchenSync {
     return true;
   }
   rememberSession(session){
-    const accountId=session.user.id,expiresAt=Date.parse(session.session?.expiresAt);
+    this.sessionExpiresAt=Date.parse(session.session?.expiresAt);
+    if(!this.kitchenId)this.markOfflineSession(session.user.id);
+  }
+  markOfflineSession(accountId){
+    const expiresAt=this.sessionExpiresAt,kitchenId=this.kitchenId;
     if(!Number.isFinite(expiresAt))return;
     try{
       const prior=offlineSession(this.storage);
-      if(prior?.accountId!==accountId||prior.expiresAt!==expiresAt){
-        this.storage.setItem(offlineSessionKey,JSON.stringify({accountId,expiresAt}));
+      if(prior?.accountId!==accountId||prior.expiresAt!==expiresAt||prior.kitchenId!==kitchenId){
+        this.storage.setItem(offlineSessionKey,JSON.stringify({accountId,expiresAt,kitchenId}));
       }
     }catch{}
   }
@@ -86,24 +96,26 @@ export class KitchenSync {
       if(!accountId||offlineSession(this.storage)?.accountId===accountId)this.storage.removeItem(offlineSessionKey);
     }catch{}
   }
-  readCache(accountId){
+  readCache(accountId,kitchenId=this.kitchenId){
     try{
-      const cached=JSON.parse(this.storage.getItem(this.cacheKey(accountId)));
+      const cached=JSON.parse(this.storage.getItem(this.cacheKey(accountId,kitchenId)));
       if(cached?.state?.version===1&&cached?.base?.version===1&&Number.isInteger(cached.revision))return cached;
     }catch{}
     return null;
   }
-  useAccount(user,cached){
+  useAccount(user,cached,show=true){
     this.user=user;this.storageFailed=false;this.conflict=null;
     this.base=cached?.base??emptyKitchen();this.local=cached?.state??emptyKitchen();this.revision=cached?.revision??0;
-    this.dirty=!equal(this.local,this.base);this.onUser(user);this.onState(clone(this.local));
+    this.dirty=!equal(this.local,this.base);this.onUser(user);if(show)this.onState(clone(this.local));
   }
   restoreOffline(){
     const session=offlineSession(this.storage);
     if(!session||session.expiresAt<=Date.now())return false;
-    const cached=this.readCache(session.accountId);
+    if(this.kitchenId&&this.kitchenId!==session.kitchenId)return false;
+    const cached=this.readCache(session.accountId,session.kitchenId);
     if(!cached)return false;
-    this.cachedSession=true;
+    this.kitchenId=session.kitchenId;this.kitchenName=cached.kitchenName??'Your kitchen';
+    this.sessionExpiresAt=session.expiresAt;this.cachedSession=true;
     this.useAccount({id:session.accountId},cached);
     this.notify('offline');
     return true;
@@ -119,8 +131,8 @@ export class KitchenSync {
       const response=await this.request('/api/auth/get-session');if(!response.ok)throw Error();
       const session=await response.json();if(generation!==this.generation)return;
       if(!session?.user){this.forgetSession();this.leaveAccount();return;}
-      this.cachedSession=false;this.rememberSession(session);
-      this.useAccount(session.user,this.readCache(session.user.id));this.notify('loading');
+      this.cachedSession=false;this.sharedVerified=false;this.rememberSession(session);
+      this.useAccount(session.user,this.readCache(session.user.id),!this.kitchenId);this.notify('loading');
       await this.sync();
     }catch{
       if(generation!==this.generation)return;
@@ -142,26 +154,31 @@ export class KitchenSync {
   }
   reconcile(remote,base=this.base,acknowledged=[]){
     const result=mergeKitchen(base,this.local,remote.state);
-    if(result.conflicts.length){this.acknowledge(acknowledged);this.conflict={remote,conflicts:result.conflicts};this.notify('conflict');return false;}
+    if(result.conflicts.length){this.acknowledge(acknowledged);this.conflict={remote,conflicts:result.conflicts};this.onState(clone(this.local));this.notify('conflict');return false;}
     this.local=result.state;this.base=clone(remote.state);this.revision=remote.revision;this.dirty=!equal(this.local,this.base);
     this.persist();this.acknowledge(acknowledged);this.onState(clone(this.local));return true;
   }
   async sync(){
-    if(!this.user||this.busy||this.conflict||this.signingOut)return;
+    if(!this.user||this.busy||this.conflict||this.signingOut||this.status==='revoked')return;
     this.busy=true;const generation=this.generation;let retry=false;
     try{
       const before=clone(this.local),accountId=this.user.id,changes=this.changes(accountId);
       const sent={...before,checked:applyShoppingChecks(before.checked,changes)};
       const wasDirty=this.dirty||changes.length>0;
       this.notify('syncing');
-      const response=await this.request('/api/kitchen',wasDirty?{method:'PUT',headers:{'Content-Type':'application/json','X-Kitchen-Account':accountId},body:JSON.stringify({revision:this.revision,state:sent})}:{headers:{'X-Kitchen-Account':accountId}});
+      const headers=this.kitchenHeaders(accountId);
+      const response=await this.request('/api/kitchen',wasDirty?{
+        method:'PUT',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify({revision:this.revision,state:sent}),
+      }:{headers});
       if(generation!==this.generation)return;
       if(response.status===401){this.forgetSession(accountId);if(this.cachedSession)this.leaveAccount();this.notify('reauth');return;}
       if(response.status===412){this.forgetSession(accountId);this.leaveAccount();await this.start();return;}
+      if(response.status===403&&this.kitchenId){this.revokeAccess(accountId);return;}
       if(response.status===400||response.status===413){this.notify('invalid');return;}
       if(!response.ok&&response.status!==409)throw Error();
       const remote=await response.json();if(generation!==this.generation)return;
-      if(!remote.state||!Number.isInteger(remote.revision))throw Error();
+      if(!remote.state||!Number.isInteger(remote.revision)||this.kitchenId&&remote.householdId!==this.kitchenId)throw Error();
+      if(this.kitchenId){this.sharedVerified=true;this.kitchenName=remote.name||'Shared kitchen';this.markOfflineSession(accountId);}
       const saved=wasDirty&&response.ok;
       // The checkbox queue is overlaid only on the request, so concurrent local
       // edits are compared with the in-memory snapshot from before the overlay.
@@ -179,22 +196,47 @@ export class KitchenSync {
     this.base=clone(remote.state);this.revision=remote.revision;this.conflict=null;this.dirty=!equal(this.local,this.base);
     this.persist();this.onState(clone(this.local));this.notify(this.dirty?'pending':'synced');this.sync();
   }
+  revokeAccess(accountId,announce=true){
+    const kitchenId=this.kitchenId;
+    if(!kitchenId)return;
+    const cached=offlineSession(this.storage);
+    if(cached?.accountId===accountId&&cached.kitchenId===kitchenId)this.forgetSession(accountId);
+    this.acknowledge(this.changes(accountId,kitchenId));
+    try{
+      this.storage.removeItem(this.cacheKey(accountId,kitchenId));
+      if(announce)this.storage.setItem(kitchenAccessEvent,JSON.stringify({accountId,kitchenId,when:Date.now()}));
+    }catch{}
+    ++this.generation;clearTimeout(this.timer);
+    this.sharedVerified=false;this.local=emptyKitchen();this.base=emptyKitchen();
+    this.revision=0;this.conflict=null;this.dirty=false;this.cachedSession=false;
+    this.onUser(this.user);this.notify('revoked');
+  }
   leaveAccount(){
     ++this.generation;clearTimeout(this.timer);
-    this.user=null;this.cachedSession=false;this.conflict=null;this.local=emptyKitchen();this.base=emptyKitchen();this.revision=0;this.dirty=false;this.storageFailed=false;
+    this.user=null;this.cachedSession=false;this.sharedVerified=false;this.conflict=null;this.local=emptyKitchen();this.base=emptyKitchen();this.revision=0;this.dirty=false;this.storageFailed=false;
     this.onUser(null);this.notify('guest');
   }
-  hasUnsyncedChanges(){
+  accountCacheKeys(accountId){
+    return storageKeys(this.storage).filter(key=>key.startsWith(sharedCachePrefix(accountId))||key.startsWith(shoppingCheckPrefix(accountId)));
+  }
+  hasUnsyncedChanges({allKitchens=false}={}){
     if(this.dirty||this.conflict||this.storageFailed||this.changes().length)return true;
     if(!this.user)return false;
-    try{const cached=JSON.parse(this.storage.getItem(this.cacheKey()));return Boolean(cached&&!equal(cached.state,cached.base));}catch{return true;}
+    const accountId=this.user.id;
+    try{
+      const keys=allKitchens?[this.cacheKey(accountId,null),...this.accountCacheKeys(accountId)]:[this.cacheKey()];
+      return keys.some(key=>{
+        if(key.startsWith(shoppingCheckPrefix(accountId)))return true;
+        const cached=JSON.parse(this.storage.getItem(key));
+        return Boolean(cached&&!equal(cached.state,cached.base));
+      });
+    }catch{return true;}
   }
   async signOut({clearDevice=false,discardUnsynced=false}={}){
     if(this.signingOut||this.busy)throw new Error('Wait for syncing to finish, then try again.');
-    if(this.hasUnsyncedChanges()&&!(clearDevice&&discardUnsynced))throw new Error('Changes have not synced. Wait for sync, or back up your kitchen before clearing this device.');
+    if(this.hasUnsyncedChanges({allKitchens:true})&&!(clearDevice&&discardUnsynced))throw new Error('Changes have not synced. Wait for sync, or back up your kitchen before clearing this device.');
     const accountId=this.user?.id;
     if(!accountId)throw new Error('You are already signed out.');
-    const key=this.cacheKey();
     this.signingOut=true;
     try{
       const response=await this.request('/api/auth/sign-out',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
@@ -202,8 +244,8 @@ export class KitchenSync {
       let cleared=clearDevice;
       this.forgetSession(accountId);
       if(clearDevice){
-        const checks=this.changes(accountId).map(change=>change.entry);
-        for(const cache of [key,'pantry-table-v1',...checks])try{this.storage.removeItem(cache);}catch{cleared=false;}
+        const caches=this.accountCacheKeys(accountId);
+        for(const cache of [this.cacheKey(accountId,null),'pantry-table-v1',...caches])try{this.storage.removeItem(cache);}catch{cleared=false;}
       }
       // Tell other tabs to drop this account from memory, even if there was no saved cache.
       try{this.storage.setItem('pantry-table-session-event',JSON.stringify({accountId,clearDevice,when:Date.now()}));}catch{}

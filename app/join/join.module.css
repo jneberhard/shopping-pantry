@@ -1,0 +1,46 @@
+.page {
+  width: min(100% - 32px, 540px);
+  padding: 28px 0;
+  margin: 0 auto;
+}
+
+.brand {
+  display: inline-flex;
+  gap: 12px;
+  align-items: center;
+  color: #254c3b;
+  font-weight: 800;
+  text-decoration: none;
+  margin-bottom: 26px;
+}
+
+.card {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: white;
+  padding: clamp(22px, 6vw, 42px);
+  color: #294438;
+  overflow-wrap: anywhere;
+}
+
+.card h1 {
+  margin: 0 0 16px;
+  font-size: clamp(28px, 7vw, 40px);
+  line-height: 1.05;
+  letter-spacing: -0.04em;
+}
+
+.card p {
+  line-height: 1.6;
+  margin: 0 0 18px;
+}
+
+.card a {
+  display: inline-block;
+  text-decoration: none;
+}
+
+.footer {
+  margin-top: 22px;
+  padding: 15px 0;
+}

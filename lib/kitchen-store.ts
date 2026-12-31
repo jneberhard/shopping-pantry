@@ -1,5 +1,6 @@
 import { Prisma, type PrismaClient } from '@/generated/prisma/client';
 import type { KitchenState } from './kitchen-schema';
+import { kitchenAccess } from './kitchen-access';
 
 const include={pantry:{orderBy:{position:'asc'}},recipes:{orderBy:{position:'asc'},include:{ingredients:{orderBy:{position:'asc'}}}},meals:{orderBy:{position:'asc'}},history:{orderBy:{position:'asc'}},extras:{orderBy:{position:'asc'}},checks:true} as const;
 type Loaded=Prisma.HouseholdGetPayload<{include:typeof include}>;
@@ -13,16 +14,24 @@ function snapshot(h:Loaded){
     checked:h.checks.map(c=>c.key),
   }};
 }
-export async function loadKitchen(db:PrismaClient,userId:string){
-  // The authenticated user determines the kitchen; no client household ID is trusted.
-  const household=await db.household.upsert({where:{ownerId:userId},create:{ownerId:userId},update:{},include});
-  return snapshot(household);
+export async function loadKitchen(db:PrismaClient,userId:string,kitchenId?:string){
+  if(!kitchenId){
+    const household=await db.household.upsert({where:{ownerId:userId},create:{ownerId:userId},update:{},include});
+    return snapshot(household);
+  }
+  const household=await db.household.findFirst({
+    where:{id:kitchenId,...kitchenAccess(userId)},
+    include:{...include,owner:{select:{name:true}}},
+  });
+  if(!household)return null;
+  return {...snapshot(household),name:household.ownerId===userId?household.name:household.owner.name+'’s kitchen'};
 }
-export async function saveKitchen(db:PrismaClient,userId:string,revision:number,state:KitchenState){
-  const household=await db.household.findUniqueOrThrow({where:{ownerId:userId},select:{id:true}});
-  const householdId=household.id;
+export async function saveKitchen(db:PrismaClient,userId:string,revision:number,state:KitchenState,kitchenId?:string){
+  const householdId=kitchenId??(await db.household.findUnique({where:{ownerId:userId},select:{id:true}}))?.id;
+  if(!householdId)return null;
+  const access=kitchenId?kitchenAccess(userId):{ownerId:userId};
   const changed=await db.$transaction(async tx=>{
-    const updated=await tx.household.updateMany({where:{id:householdId,ownerId:userId,revision},data:{revision:{increment:1},demo:state.demo,barcodeProducts:state.barcodeProducts}});
+    const updated=await tx.household.updateMany({where:{id:householdId,revision,...access},data:{revision:{increment:1},demo:state.demo,barcodeProducts:state.barcodeProducts}});
     if(updated.count===0)return false;
     // One revision lock and one transaction keep purchases and related records atomic.
     await tx.plannedMeal.deleteMany({where:{householdId}});
@@ -41,5 +50,6 @@ export async function saveKitchen(db:PrismaClient,userId:string,revision:number,
     if(state.checked.length)await tx.shoppingCheck.createMany({data:state.checked.map(key=>({householdId,key}))});
     return true;
   },{maxWait:10000,timeout:30000});
-  return {conflict:!changed,...await loadKitchen(db,userId)};
+  const current=await loadKitchen(db,userId,kitchenId);
+  return current&&{conflict:!changed,...current};
 }

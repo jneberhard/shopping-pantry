@@ -1,21 +1,28 @@
 export const offlineSessionKey = 'pantry-table-offline-session';
-export const shoppingCheckPrefix = accountId => 'pantry-table-shopping-' + encodeURIComponent(accountId) + ':';
+export const shoppingCheckPrefix = (accountId, kitchenId) =>
+  'pantry-table-shopping-' + encodeURIComponent(accountId) + ':' + (kitchenId ? encodeURIComponent(kitchenId) + ':' : '');
+export const sharedCachePrefix = accountId => 'pantry-table-shared-' + encodeURIComponent(accountId) + ':';
+export const kitchenAccessEvent = 'pantry-table-kitchen-access';
+export function storageKeys(storage) {
+  return Array.from({ length: storage.length ?? 0 }, (_, index) => storage.key(index)).filter(Boolean);
+}
 
 export function offlineSession(storage) {
   try {
     const session = JSON.parse(storage.getItem(offlineSessionKey));
-    return typeof session?.accountId === 'string' && Number.isFinite(session.expiresAt) ? session : null;
+    if (typeof session?.accountId !== 'string' || !Number.isFinite(session.expiresAt)) return null;
+    if (session.kitchenId != null && (typeof session.kitchenId !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(session.kitchenId))) return null;
+    return { ...session, kitchenId: session.kitchenId ?? null };
   } catch {
     return null;
   }
 }
 
-export function pendingShoppingChecks(storage, accountId) {
+export function pendingShoppingChecks(storage, accountId, kitchenId) {
   const changes = [];
-  const prefix = shoppingCheckPrefix(accountId);
-  for (let index = 0; index < storage.length; index++) {
-    const entry = storage.key(index);
-    if (!entry?.startsWith(prefix)) continue;
+  const prefix = shoppingCheckPrefix(accountId, kitchenId);
+  for (const entry of storageKeys(storage)) {
+    if (!entry.startsWith(prefix) || entry.slice(prefix.length).includes(':')) continue;
     try {
       const { key, checked, order } = JSON.parse(storage.getItem(entry));
       if (typeof key === 'string' && typeof checked === 'boolean' && Number.isFinite(order)) {

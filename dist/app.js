@@ -6,7 +6,7 @@ import {allUnits,packageUnits,measureUnits,unitLabels} from './units.js';
 import {groceryAisles,aisleKeys,groceryAisle,groupedGroceries} from './grocery-aisles.js';
 import {storageLocations,maxStockQuantity,purchaseLocation,putAwayPurchases} from './purchases.js';
 import {KitchenSync,emptyKitchen} from './sync.js';
-import {offlineSession,offlineSessionKey,shoppingCheckPrefix} from './shopping-offline.js';
+import {kitchenAccessEvent,offlineSession,offlineSessionKey,shoppingCheckPrefix} from './shopping-offline.js';
 import {consumeIngredients,restorePantry,recordCooking,removeCooking,recipesLastCooked} from './cooking.js';
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icons={home:'▦',pantry:'▤',planner:'▦',recipes:'▧',shopping:'♧',calendar:'▦'};
@@ -15,6 +15,8 @@ const uid=()=>crypto.randomUUID(),fmt=n=>Number(n.toFixed(2)).toString();
 
 const offlinePage=document.documentElement.hasAttribute('data-offline-shopping');
 const params=new URLSearchParams(location.search);
+const requestedKitchen=params.get('kitchen');
+const kitchenId=/^[a-zA-Z0-9_-]{1,100}$/.test(requestedKitchen||'')?requestedKitchen:null;
 function guestKitchen(){
   try{const guest=JSON.parse(localStorage.getItem('pantry-table-v1'));validateBackup(guest);validateIds(guest);return guest;}catch{return null;}
 }
@@ -29,13 +31,16 @@ if(view==='shopping'&&/^\d{4}-\d{2}-\d{2}$/.test(savedWeek)){
   if(Number.isFinite(parsed.getTime())&&monday(parsed)===savedWeek)week=savedWeek;
 }
 let cloud,stopBarcodeCamera,offlineReady=false;
-function savedOfflineAccount(){
+function savedOfflineSession(){
   const session=offlineSession(localStorage);
-  return session&&session.expiresAt>Date.now()?session.accountId:null;
+  return session&&session.expiresAt>Date.now()?session:null;
 }
-const hasOfflineList=()=>offlineReady&&Boolean(cloud?.user
-  ? savedOfflineAccount()===cloud.user.id&&hasAccountList&&!cloud.storageFailed
-  : guest);
+const hasOfflineList=()=>{
+  if(!offlineReady)return false;
+  if(!cloud?.user)return Boolean(guest);
+  const session=savedOfflineSession();
+  return session?.accountId===cloud.user.id&&session.kitchenId===cloud.kitchenId&&hasAccountList&&!cloud.storageFailed;
+};
 function save(){if(cloud?.user){cloud.setLocal(state);return;}try{localStorage.setItem('pantry-table-v1',JSON.stringify(state));guest=state;}catch{toast('Your browser could not save changes. Export a backup from Settings.');}}
 const checkedKeys=()=>cloud?.checked(state.checked)??state.checked;
 const backupState=()=>({...state,checked:checkedKeys()});
@@ -56,7 +61,7 @@ function rememberShoppingView(){
 function goto(next){view=next;search='';filter='All';audit=false;rememberShoppingView();render();window.scrollTo(0,0);}
 function badge(r){const missing=shoppingList(state.pantry,[r],[{week,recipeId:r.id,servings:r.servings}],week).length;return `<span class="availability ${missing?'':'ready'}">${missing?`${missing} ingredient${missing>1?'s':''} to shop`:'Everything in your pantry'}</span>`;}
 function recipeCard(r,availability){return `<article class="recipe-card"><button class="image-button" data-recipe="${r.id}" aria-label="View ${esc(r.name)}"><img src="${esc(r.image||photos.salad)}" alt="" loading="lazy"><span class="photo-tag">${esc(r.category)}</span></button><div class="recipe-body"><div class="meta">◷ ${r.minutes} min <span>·</span> ${r.servings} servings</div><button class="text-button recipe-title" data-recipe="${r.id}">${esc(r.name)}</button>${availability??badge(r)}<button class="recipe-plan" data-plan="${r.id}">＋ Add to plan</button></div></article>`;}
-function render(){if(offlinePage){renderOfflineShopping();return;}const missing=needs().length;$('#app').innerHTML=`<aside class="sidebar"><a class="brand" href="#" data-nav="home"><img src="/icon.svg" alt=""><span>stock<span class="amp"> & </span>simmer<small>A LITTLE MORE HOMEMADE</small></span></a><nav>${[['home','Overview'],['pantry','My pantry'],['planner','Meal planner'],['calendar','Calendar'],['recipes','Recipes'],['shopping','Shopping list']].map(([id,label])=>`<button class="nav-item ${((view==='recommend'? 'recipes':view)===id)?'active':''}" data-nav="${id}"><span class="nav-icon">${icons[id]}</span>${label}${id==='shopping'&&missing?`<span class="count">${missing}</span>`:''}</button>`).join('')}</nav><div class="sidebar-tip"><span class="sprout">♧</span><strong>Good food starts here.</strong><p>Use what you have.<br>Plan what you love.<br>Waste a little less.</p></div><button class="profile" id="settings"><span class="avatar">Y</span><span>Your kitchen<small id="profile-status">${esc(syncLabel())}</small></span><span>⚙</span></button></aside><div class="workspace"><header class="topbar"><div><span class="breadcrumb">Your kitchen</span><span class="divider">/</span>${{home:'Overview',pantry:'My pantry',planner:'Meal planner',recipes:'Recipes',recommend:'Use what I have',shopping:'Shopping list',calendar:'Calendar'}[view]}</div><div class="sync-controls" id="sync-controls">${authControls()}</div></header><main><div id="sync-notice">${syncNotice()}</div>${view==='home'?home():view==='pantry'?pantry():view==='planner'?planner():view==='recipes'?recipes():view==='recommend'?recommendations():view==='calendar'?calendar():shopping()}</main><footer>Made for real life. And really good food.<nav class="site-footer-links" aria-label="Site information"><a href="/privacy">Privacy &amp; Security</a><a href="/legal">Legal</a></nav></footer></div>`;bind();}
+function render(){if(offlinePage){renderOfflineShopping();return;}if(cloud?.kitchenId&&!hasAccountList){renderSharedLoading();return;}const missing=needs().length;$('#app').innerHTML=`<aside class="sidebar"><a class="brand" href="#" data-nav="home"><img src="/icon.svg" alt=""><span>stock<span class="amp"> & </span>simmer<small>A LITTLE MORE HOMEMADE</small></span></a><nav>${[['home','Overview'],['pantry','My pantry'],['planner','Meal planner'],['calendar','Calendar'],['recipes','Recipes'],['shopping','Shopping list']].map(([id,label])=>`<button class="nav-item ${((view==='recommend'? 'recipes':view)===id)?'active':''}" data-nav="${id}"><span class="nav-icon">${icons[id]}</span>${label}${id==='shopping'&&missing?`<span class="count">${missing}</span>`:''}</button>`).join('')}</nav><div class="sidebar-tip"><span class="sprout">♧</span><strong>Good food starts here.</strong><p>Use what you have.<br>Plan what you love.<br>Waste a little less.</p></div><button class="profile" id="settings"><span class="avatar">Y</span><span>Your kitchen<small id="profile-status">${esc(syncLabel())}</small></span><span>⚙</span></button></aside><div class="workspace"><header class="topbar"><div><span class="breadcrumb">${esc(cloud?.kitchenName||'Your kitchen')}</span><span class="divider">/</span>${{home:'Overview',pantry:'My pantry',planner:'Meal planner',recipes:'Recipes',recommend:'Use what I have',shopping:'Shopping list',calendar:'Calendar'}[view]}</div><div class="sync-controls" id="sync-controls">${authControls()}</div></header><main><div id="sync-notice">${syncNotice()}</div>${view==='home'?home():view==='pantry'?pantry():view==='planner'?planner():view==='recipes'?recipes():view==='recommend'?recommendations():view==='calendar'?calendar():shopping()}</main><footer>Made for real life. And really good food.<nav class="site-footer-links" aria-label="Site information"><a href="/privacy">Privacy &amp; Security</a><a href="/legal">Legal</a></nav></footer></div>`;bind();}
 function title(kicker,heading,desc,actions=''){return `<div class="page-heading"><div><div class="eyebrow">${kicker}</div><h1>${heading}</h1><p>${desc}</p></div><div class="heading-actions">${actions}</div></div>`;}
 function demoBanner(){return state.demo?`<div class="demo-banner"><span><strong>A taste of what’s possible.</strong> You’re exploring a sample kitchen. Make it yours whenever you’re ready.</span><button id="clear-demo">Start my kitchen</button></div>`:'';}
 function home(){const planned=state.plan.filter(m=>m.week===week);return `${title('YOUR KITCHEN, CONNECTED','A good week starts here.','A little less “what’s for dinner?” A little more looking forward to it.',`<button class="button primary" data-nav="planner">＋ Plan a meal</button>`)}${demoBanner()}<section class="hero"><div class="hero-copy"><div class="eyebrow">FROM PANTRY TO PLATE</div><h2>Less guesswork.<br>More good food.</h2><p>Bring your pantry, recipes, and plans together.<br>We’ll take care of the shopping list.</p><button class="button light" data-nav="planner">Plan your week</button><div class="hero-foot">A plan that starts with what you already have.</div></div><div class="hero-image"><img src="${photos.salad}" alt="A colorful bowl of fresh vegetables"><span class="hero-label">A fresh start for your kitchen <span>✳</span></span></div></section><section class="stats"><button data-nav="pantry"><span class="stat-icon">▤</span><div><strong>${state.pantry.length}</strong><span>items in your pantry</span></div><span class="stat-link">View pantry</span></button><button data-nav="planner"><span class="stat-icon peach">▦</span><div><strong>${planned.length}</strong><span>meals planned this week</span></div><span class="stat-link">View plan</span></button><button data-nav="shopping"><span class="stat-icon yellow">♧</span><div><strong>${needs().length}</strong><span>ingredients to pick up</span></div><span class="stat-link">View list</span></button></section><section class="section"><div class="section-heading"><div><h2>On the menu this week</h2><p>${weekLabel()} <span class="tiny-pill">${planned.length} meals planned</span></p></div><button class="text-button" data-nav="planner">Open meal planner</button></div><div class="week-strip">${Array.from({length:7},(_,i)=>{const day=date(week);day.setDate(day.getDate()+i);const meals=planned.filter(m=>m.day===i);return `<button class="day-preview ${dateKey(day)===dateKey(new Date())?'today':''}" data-day="${i}"><div>${day.toLocaleDateString('en-US',{weekday:'short'})}<span>${day.getDate()}</span></div>${meals.length?meals.map(m=>{const r=state.recipes.find(r=>r.id===m.recipeId);return r?`<img src="${esc(r.image||photos.salad)}" alt=""><small>${esc(r.name)}</small>`:'';}).join(''):'<span class="day-add">＋</span><small class="muted">Something delicious?</small>'}</button>`;}).join('')}</div></section><section class="section"><div class="section-heading"><div><div class="eyebrow">A LITTLE INSPIRATION</div><h2>Good food, within reach</h2><p>Your recipes, ready for the week ahead.</p></div><button class="text-button" data-nav="recipes">Browse recipes</button></div><div class="recipe-grid">${state.recipes.slice(0,3).map(recipeCard).join('')||empty('Your recipe book starts here.','Add a recipe','recipes')}</div></section>`;}
@@ -81,7 +86,17 @@ function shoppingRows(){
   return `<div class="panel grocery-list"><div class="list-heading"><h2>The essentials</h2><span>${all.length} items · ${all.filter(n=>checked.has(week+'|'+n.key)).length} checked</span></div>${groupedGroceries(all,state.pantry).map(group=>`<section class="grocery-aisle"><h3>${esc(group.label)}</h3>${group.rows.map(n=>`<label class="grocery-item ${checked.has(week+'|'+n.key)?'checked':''}"><input type="checkbox" data-check="${esc(n.key)}" ${checked.has(week+'|'+n.key)?'checked':''}><span><strong>${esc(n.name)}</strong><small>${n.recipes?esc(n.recipes.join(' · ')):'Extra for your kitchen'}</small></span><strong>${fmt(n.quantity)} <span class="muted">${esc(n.unit)}</span></strong>${n.manual&&!offlinePage?`<button class="remove-extra" data-remove-extra="${n.id}" aria-label="Remove ${esc(n.name)}">×</button>`:''}</label>`).join('')}</section>`).join('')||(offlinePage?empty('You’re all stocked up.'):empty('You’re all stocked up.','Plan another meal','planner'))}</div>`;
 }
 function shopping(){return `${title('JUST WHAT YOU NEED','A smarter shopping list.','What you need for your meals, organized by grocery aisle.',`<button class="button" id="add-grocery">＋ Add extra</button><button class="button primary" id="purchase">Put checked items away</button>`)}<div class="toolbar">${weekControl()}<div class="shopping-tools"><span id="offline-ready" class="help-text"${hasOfflineList()?"":" hidden"}>Available offline on this device</span><button class="text-button" id="print">Print list</button></div></div><div class="shopping-layout">${shoppingRows()}<aside class="shopping-note"><div class="eyebrow">A LIST THAT KEEPS UP</div><h2>From your plan.<br>For your pantry.</h2><p>Ingredients are combined across your remaining meals this week, then compared with what you have.</p><hr><p>Check items as you shop. When you put them away, confirm what you bought and where it goes.</p><small>Different measurement types stay separate. For example, grams and cups need their own entries.</small></aside></div>`;}
+function renderSharedLoading(){
+  const status=cloud.status;
+  const message=status==='revoked'?'You no longer have access to this kitchen.'
+    :status==='guest'||status==='reauth'?'Sign in to open this shared kitchen.'
+    :status==='offline'||status==='unavailable'?'Connect to the internet to open this kitchen.'
+    :'Opening your shared kitchen…';
+  $('#app').innerHTML=`<main class="offline-shop"><header class="offline-shop-header"><h1>Shared kitchen</h1><a class="button small" href="/">Open your kitchen</a></header>
+    <p role="status">${message}</p>${status==='guest'||status==='reauth'?'<a class="button primary" href="/login">Sign in</a>':''}</main>`;
+}
 function offlineNotice(){
+  if(cloud?.status==='revoked')return 'You no longer have access to this kitchen.';
   if(cloud?.status==='reauth')return 'Sign in again when connected to sync your saved check-offs.';
   if(cloud?.conflict)return 'Your kitchen changed on another device. Open your kitchen online to review the changes.';
   if(cloud?.status==='invalid')return 'Your changes are saved here. Open your kitchen online to review them.';
@@ -92,10 +107,10 @@ function offlineNotice(){
 }
 function renderOfflineShopping(){
   const focused=document.activeElement?.dataset.check;
-  const ready=cloud?.user?hasAccountList:Boolean(guest);
+  const ready=cloud?.user?hasAccountList:!cloud?.kitchenId&&Boolean(guest);
   const checking=cloud?.status==='checking';
-  $('#app').innerHTML=`<main class="offline-shop"><header class="offline-shop-header"><div><img src="/icon.svg" alt="" width="32" height="32"><h1>Shopping list</h1></div><a class="button small" href="/">Open kitchen</a></header>
-    ${ready?`<p id="offline-sync-note" role="status">${esc(offlineNotice())}</p><div class="toolbar">${weekControl()}</div>${shoppingRows()}`:`<p id="offline-sync-note" role="status">${checking?'Opening your saved list…':'Open Stock &amp; Simmer while connected to save a shopping list on this device.'}</p>`}
+  $('#app').innerHTML=`<main class="offline-shop"><header class="offline-shop-header"><div><img src="/icon.svg" alt="" width="32" height="32"><h1>Shopping list</h1></div><a class="button small" href="${cloud?.status!=='revoked'&&cloud?.kitchenId?'/?kitchen='+encodeURIComponent(cloud.kitchenId):'/'}">Open kitchen</a></header>
+     ${ready?`${cloud?.kitchenId?`<p class="help-text">${esc(cloud.kitchenName)}</p>`:''}<p id="offline-sync-note" role="status">${esc(offlineNotice())}</p><div class="toolbar">${weekControl()}</div>${shoppingRows()}`:`<p id="offline-sync-note" role="status">${checking?'Opening your saved list…':cloud?.status==='revoked'?offlineNotice():'Open Stock &amp; Simmer while connected to save a shopping list on this device.'}</p>`}
   </main>`;
   if(ready)bindShopping();
   if(focused)Array.from(document.querySelectorAll('[data-check]')).find(input=>input.dataset.check===focused)?.focus();
@@ -307,20 +322,100 @@ function purchase(){
 }
 
 function settings(){
-modal('Your kitchen, your data',`<p>${cloud?.user?'Signed in as '+esc(cloud.user.email)+'. Your kitchen syncs through your account.':'Explore on this device, or sign in to keep your kitchen in sync across devices.'}</p>${cloud?.user&&cloud.verification?(cloud.user.emailVerified?'<p class="help-text">Email verified.</p>':'<p class="help-text">Email not verified. <button class="text-button" id="send-verification">Send a verification link</button></p><p id="verification-message" role="status"></p>'):''}<div class="settings-actions">${cloud?.user?'<button class="button" id="account-signout">Sign out</button><button class="button" id="account-clear-device">Sign out and clear this device</button><button class="button" id="import-device">Import this device’s kitchen</button>':'<button class="button primary" id="account-signin">Sign in & sync</button>'}<button class="button" id="export">Download backup</button><button class="button" id="import">Restore backup</button><input id="import-file" type="file" accept="application/json" hidden></div><p class="help-text">Pantry stock updates when you edit it, put shopping away, or check off a meal as made.</p>`);
-on('export',()=>downloadKitchen(backupState()));on('account-signin',()=>authForm());on('account-signout',()=>logout());on('account-clear-device',confirmClearDevice);on('send-verification',sendVerification);
+modal('Your kitchen, your data',`<p>${cloud?.user?'Signed in as '+esc(cloud.user.email)+'. Your kitchen syncs through your account.':'Explore on this device, or sign in to keep your kitchen in sync across devices.'}</p>${cloud?.user&&cloud.verification?(cloud.user.emailVerified?'<p class="help-text">Email verified.</p>':'<p class="help-text">Email not verified. <button class="text-button" id="send-verification">Send a verification link</button></p><p id="verification-message" role="status"></p>'):''}<div class="settings-actions">${cloud?.user?'<button class="button" id="manage-kitchens">Kitchens</button><button class="button" id="account-signout">Sign out</button><button class="button" id="account-clear-device">Sign out and clear this device</button>'+(cloud.kitchenId?'':'<button class="button" id="import-device">Import this device’s kitchen</button>')+'':'<button class="button primary" id="account-signin">Sign in & sync</button>'}<button class="button" id="export">Download backup</button>${cloud?.kitchenId?'':'<button class="button" id="import">Restore backup</button><input id="import-file" type="file" accept="application/json" hidden>'}</div><p class="help-text">Pantry stock updates when you edit it, put shopping away, or check off a meal as made.</p>`);
+on('manage-kitchens',()=>manageKitchens());on('export',()=>downloadKitchen(backupState()));on('account-signin',()=>authForm());on('account-signout',()=>logout());on('account-clear-device',confirmClearDevice);on('send-verification',sendVerification);
 on('import-device',()=>{let saved;try{saved=JSON.parse(localStorage.getItem('pantry-table-v1'));validateBackup(saved);validateIds(saved);}catch{toast('There is no saved guest kitchen to import on this device.');return;}confirmAction('Import this device’s kitchen?','This replaces your account’s kitchen with the guest kitchen saved in this browser. Export your current kitchen first if you want to keep a backup.',()=>replaceKitchen(saved));});
-on('import',()=>$('#import-file').click());$('#import-file').onchange=async e=>{try{const file=e.target.files[0];if(file.size>4000000)throw Error();const data=JSON.parse(await file.text());validateBackup(data);validateIds(data);confirmAction('Restore this backup?','This replaces the current kitchen, including its synced copy when signed in.',()=>{replaceKitchen(data);toast('Kitchen restored.');});}catch{toast('That backup is not a valid Stock & Simmer file.');}};
+const importFile=$('#import-file');
+on('import',()=>importFile?.click());if(importFile)importFile.onchange=async e=>{try{const file=e.target.files[0];if(file.size>4000000)throw Error();const data=JSON.parse(await file.text());validateBackup(data);validateIds(data);confirmAction('Restore this backup?','This replaces the current kitchen, including its synced copy when signed in.',()=>{replaceKitchen(data);toast('Kitchen restored.');});}catch{toast('That backup is not a valid Stock & Simmer file.');}};
 }
 function validateBackup(d){d.history ||= [];d.barcodeProducts??=[];if(!Array.isArray(d.barcodeProducts)||d.barcodeProducts.length>1000||new Set(d.barcodeProducts.map(p=>p?.id)).size!==d.barcodeProducts.length||d.barcodeProducts.some(p=>!barcodeProductValid(p)))throw Error();if(!Array.isArray(d.history)||d.history.some(h=>typeof h.id!=='string'||typeof h.recipeId!=='string'||typeof h.recipeName!=='string'||typeof h.notes!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(h.date)||!Number.isFinite(h.servings)||h.servings<=0))throw Error();if(d.version!==1||!['pantry','recipes','plan','checked','custom'].every(k=>Array.isArray(d[k])))throw Error();const s=x=>typeof x==='string',positive=n=>Number.isFinite(n)&&n>0;for(const p of d.pantry)if(!s(p.id)||!s(p.name)||!Number.isFinite(p.quantity)||p.quantity<0||!units.includes(p.unit)||!s(p.location)||!s(p.category)||!s(p.expiry)||(p.useSoon!==undefined&&typeof p.useSoon!=='boolean'))throw Error();for(const r of d.recipes)if(!s(r.id)||!s(r.name)||!s(r.steps)||!s(r.category)||!positive(r.servings)||!positive(r.minutes)||!Array.isArray(r.ingredients)||!r.ingredients.length||r.ingredients.some(i=>!s(i.name)||!positive(i.quantity)||!units.includes(i.unit))||r.image&&!/^https:\/\/images\.unsplash\.com\//.test(r.image))throw Error();for(const m of d.plan)if(!s(m.id)||!/^\d{4}-\d{2}-\d{2}$/.test(m.week)||!Number.isInteger(m.day)||m.day<0||m.day>6||!['Breakfast','Lunch','Dinner'].includes(m.slot)||!positive(m.servings)||!d.recipes.some(r=>r.id===m.recipeId))throw Error();for(const c of d.custom)if(!s(c.id)||!s(c.name)||!s(c.key)||!s(c.week)||!positive(c.quantity)||!units.includes(c.unit)||c.category!=null&&!aisleKeys.includes(c.category))throw Error();if(d.checked.some(k=>!s(k)))throw Error();}
+
+function kitchenSharingRequest(method='GET',data){
+  return cloud.request('/api/kitchens',{
+    method,
+    headers:{'X-Kitchen-Account':cloud.user.id,...(data?{'Content-Type':'application/json'}:{})},
+    ...(data?{body:JSON.stringify(data)}:{}),
+  });
+}
+
+const inviteDate=value=>new Date(value).toLocaleString(undefined,{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+
+async function manageKitchens(created=null){
+  if(!cloud?.user)return;
+  const accountId=cloud.user.id;
+  modal('Kitchens','<div id="kitchen-sharing"><p role="status">Loading your kitchens…</p></div>');
+  const panel=$('#kitchen-sharing');
+  try{
+    const response=await kitchenSharingRequest();
+    if(!response.ok)throw Error();
+    const data=await response.json();
+    if(!panel.isConnected||cloud.user?.id!==accountId)return;
+    panel.innerHTML=`
+      <ul class="kitchen-access-list">${data.kitchens.map(kitchen=>{
+        const active=kitchen.own?!cloud.kitchenId:kitchen.id===cloud.kitchenId;
+        const href=kitchen.own?'/':'/?kitchen='+encodeURIComponent(kitchen.id);
+        return `<li><span>${esc(kitchen.name)}</span>${active?'<span class="muted">Current kitchen</span>':`<a class="button small" href="${href}">Open</a>`}</li>`;
+      }).join('')}</ul>
+      ${cloud.kitchenId?'<p class="help-text">Only the kitchen owner can invite or remove people.</p>':`
+      <h3>Share your kitchen</h3>
+      <p class="help-text">Members can view and edit your pantry, recipes, meal plan, cooking history, and grocery list.</p>
+      <button class="button primary small" id="create-invite">Create invite link</button>
+      ${created?`<div class="kitchen-invite-link"><label class="field"><span>Invite link</span><input id="created-invite" value="${esc(created.url)}" readonly autocomplete="off"></label>
+      <button class="button small" id="copy-invite">Copy link</button></div>
+      <p class="help-text">Send this link directly to the person you want to invite. The first signed-in account that accepts it can join.</p>`:''}
+      <h3>Members</h3>
+      ${data.members.length?`<ul class="kitchen-access-list">${data.members.map(member=>`<li><span><strong>${esc(member.name)}</strong><small>${esc(member.email)}</small></span><button class="button small" data-remove-member="${esc(member.id)}">Remove access</button></li>`).join('')}</ul>`:'<p class="help-text">Only you have access.</p>'}
+      ${data.invites.length?`<h3>Pending invites</h3><ul class="kitchen-access-list">${data.invites.map(invite=>`<li><span>Created ${esc(inviteDate(invite.createdAt))}<small>Expires ${esc(inviteDate(invite.expiresAt))}</small></span><button class="button small" data-cancel-invite="${esc(invite.id)}">Cancel invite</button></li>`).join('')}</ul>`:''}
+      `}
+      <p id="sharing-status" role="status"></p>`;
+    on('copy-invite',async()=>{
+      try{await navigator.clipboard.writeText(created.url);if($('#sharing-status'))$('#sharing-status').textContent='Invite link copied.';}
+      catch{$('#created-invite')?.select();}
+    });
+    on('create-invite',async()=>{
+      const button=$('#create-invite');button.disabled=true;
+      try{
+        const result=await kitchenSharingRequest('POST',{action:'invite'});
+        if(result.status===409){$('#sharing-status').textContent='Cancel a pending invite before creating another.';return;}
+        if(!result.ok)throw Error();
+        const invite=await result.json();
+        if(panel.isConnected)manageKitchens(invite);
+      }catch{if($('#sharing-status'))$('#sharing-status').textContent='Could not create an invite. Try again.';}
+      finally{button.disabled=false;}
+    });
+    for(const button of panel.querySelectorAll('[data-remove-member]')){
+      const member=data.members.find(entry=>entry.id===button.dataset.removeMember);
+      button.onclick=()=>confirmAction('Remove kitchen access?',`Remove ${esc(member.name)} from your kitchen? They can no longer view or change synced information.`,
+        ()=>changeKitchenAccess({action:'remove-member',id:member.id},'Access removed.'));
+    }
+    for(const button of panel.querySelectorAll('[data-cancel-invite]')){
+      button.onclick=()=>changeKitchenAccess({action:'cancel-invite',id:button.dataset.cancelInvite},'Invite canceled.');
+    }
+  }catch{if(panel.isConnected)panel.innerHTML='<p role="alert">Could not load your kitchens. Check your connection and try again.</p>';}
+}
+
+async function changeKitchenAccess(change,message){
+  try{
+    const response=await kitchenSharingRequest('DELETE',change);
+    if(!response.ok)throw Error();
+    await manageKitchens();
+    toast(message);
+  }catch{toast('Could not update kitchen access. Try again.');}
+}
+
 cloud=new KitchenSync({
+  kitchenId,
   onState:data=>{
     try{validateBackup(data);validateIds(data);}catch{cloud.notify('invalid');return;}
     state=data;hasAccountList=true;
     if(!$('#modal').open&&!audit)render();
   },
   onStatus:status=>{
-    if(offlinePage&&status==='reauth'){hasAccountList=false;render();}
+    if(status==='revoked'){
+      if($('#modal').open)$('#modal').close();
+      hasAccountList=false;state=emptyKitchen();render();
+    }else if(offlinePage&&status==='reauth'){hasAccountList=false;render();}
+    else if(!offlinePage&&cloud.kitchenId&&!hasAccountList)render();
     paintSyncUI();
   },
   onUser:user=>{
@@ -345,10 +440,17 @@ if(offlinePage){
   }
 }
 window.addEventListener('storage',event=>{
-  if(offlinePage&&event.key===offlineSessionKey&&cloud.user&&savedOfflineAccount()!==cloud.user.id){
+  if(offlinePage&&event.key===offlineSessionKey&&cloud.user&&savedOfflineSession()?.accountId!==cloud.user.id){
     cloud.leaveAccount();
   }
-  if(cloud.user&&event.key?.startsWith(shoppingCheckPrefix(cloud.user.id))){
+  if(event.key===kitchenAccessEvent&&event.newValue&&cloud.user){
+    try{
+      const revoked=JSON.parse(event.newValue);
+      if(revoked.accountId===cloud.user.id&&revoked.kitchenId===cloud.kitchenId)cloud.revokeAccess(cloud.user.id,false);
+    }catch{}
+  }
+  const checkPrefix=cloud.user&&shoppingCheckPrefix(cloud.user.id,cloud.kitchenId);
+  if(checkPrefix&&event.key?.startsWith(checkPrefix)&&!event.key.slice(checkPrefix.length).includes(':')){
     if(view==='shopping'&&!$('#modal').open)render();
     if(!event.newValue&&navigator.onLine)retrySync();
   }
@@ -359,8 +461,8 @@ window.addEventListener('storage',event=>{
   }catch{}
 });
 function retrySync(){
-  if(offlinePage&&cloud.user&&savedOfflineAccount()!==cloud.user.id)cloud.leaveAccount();
-  if(offlinePage&&(!cloud.user||cloud.cachedSession)){
+  if(offlinePage&&cloud.user&&cloud.status!=='revoked'&&savedOfflineSession()?.accountId!==cloud.user.id)cloud.leaveAccount();
+  if(offlinePage&&cloud.status!=='revoked'&&(!cloud.user||cloud.cachedSession)){
     if(navigator.onLine&&!cloud.busy&&cloud.status!=='loading')cloud.start({allowOffline:true});
   }else cloud.sync();
 }
@@ -379,7 +481,7 @@ function lastCookedList(){
   const rows=recipesLastCooked(state.history,lastCookedSort);
   return `<section class="section" aria-labelledby="last-cooked-heading"><div class="section-heading"><div><h2 id="last-cooked-heading">Meals you’ve cooked</h2><p>See the last time you made each recipe.</p></div><label class="history-sort">Sort by date <select id="last-cooked-sort"><option value="newest" ${lastCookedSort==='newest'?'selected':''}>Newest first</option><option value="oldest" ${lastCookedSort==='oldest'?'selected':''}>Oldest first</option></select></label></div><div class="panel history-list" id="last-cooked-list">${rows.map(({latest,count})=>`<div class="history-row"><span class="history-check" aria-hidden="true">✓</span><div><strong>${esc(state.recipes.find(r=>r.id===latest.recipeId)?.name||latest.recipeName)}</strong><small>Cooked ${count} time${count===1?'':'s'}</small></div><time datetime="${esc(latest.date)}">${date(latest.date).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}</time><button class="button small" data-edit-history="${latest.id}" aria-label="Edit last cook for ${esc(latest.recipeName)}">Edit</button></div>`).join('')||empty('Mark a meal as cooked and it will appear here.')}</div></section>`;
 }
-function calendar(){const first=date(calendarMonth+'-01'),offset=(first.getDay()+6)%7,start=new Date(first);start.setDate(start.getDate()-offset);const count=Math.ceil((offset+new Date(first.getFullYear(),first.getMonth()+1,0).getDate())/7)*7;const history=[...state.history].sort((a,b)=>b.date.localeCompare(a.date));return `${title('A RHYTHM FOR YOUR KITCHEN','Your kitchen calendar.','See what’s coming up, and remember the meals you made.',`<button class="button" data-nav="planner">Weekly planner</button><button class="button" id="calendar-subscription">Connect a calendar</button><button class="button primary" id="log-cooking">＋ Log a cooked meal</button>`)}${lastCookedList()}<div class="toolbar"><div class="week-control"><button id="previous-month" aria-label="Previous month">‹</button><strong>${first.toLocaleDateString('en-US',{month:'long',year:'numeric'})}</strong><button id="following-month" aria-label="Next month">›</button><button id="current-month">This month</button></div><div class="calendar-legend"><span>◌ Planned</span><span>✓ Made</span></div></div><section class="panel month-calendar"><div class="calendar-weekdays">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>`<span>${d}</span>`).join('')}</div><div class="calendar-grid">${Array.from({length:count},(_,i)=>{const d=new Date(start);d.setDate(d.getDate()+i);const key=dateKey(d),planned=plannedOn(key),made=state.history.filter(h=>h.date===key);return `<button class="calendar-cell ${key.slice(0,7)!==calendarMonth?'other-month':''} ${key===dateKey(new Date())?'calendar-today':''}" data-calendar-day="${key}" aria-label="${d.toLocaleDateString('en-US',{month:'long',day:'numeric'})}, ${planned.length} planned, ${made.length} made"><span class="calendar-number">${d.getDate()}</span>${planned.map(m=>{const r=state.recipes.find(r=>r.id===m.recipeId);return r?`<span class="calendar-event"><span>◌ ${esc(m.slot)}</span>${esc(r.name)}</span>`:'';}).join('')}${made.map(h=>`<span class="calendar-event cooked"><span>✓ Made</span>${esc(h.recipeName)}</span>`).join('')}</button>`;}).join('')}</div></section><section class="section"><div class="section-heading"><div><h2>Around your table</h2><p>Your cooking history · ${history.length} meal${history.length===1?'':'s'} made</p></div></div><div class="panel history-list">${history.slice(0,30).map(h=>`<div class="history-row"><span class="history-check">✓</span><div><strong>${esc(h.recipeName)}</strong><small>${esc(h.notes||'A homemade moment.')} · ${h.servings} servings</small></div><span>${date(h.date).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}</span><button class="button small" data-edit-history="${h.id}">Edit</button></div>`).join('')||empty('Your homemade memories start here.')}</div>${history.length>30?'<p class="help-text">Showing your 30 most recent meals. All entries remain visible on their calendar dates.</p>':''}</section>`;}
+function calendar(){const first=date(calendarMonth+'-01'),offset=(first.getDay()+6)%7,start=new Date(first);start.setDate(start.getDate()-offset);const count=Math.ceil((offset+new Date(first.getFullYear(),first.getMonth()+1,0).getDate())/7)*7;const history=[...state.history].sort((a,b)=>b.date.localeCompare(a.date));return `${title('A RHYTHM FOR YOUR KITCHEN','Your kitchen calendar.','See what’s coming up, and remember the meals you made.',`<button class="button" data-nav="planner">Weekly planner</button>${cloud?.kitchenId?'':'<button class="button" id="calendar-subscription">Connect a calendar</button>'}<button class="button primary" id="log-cooking">＋ Log a cooked meal</button>`)}${lastCookedList()}<div class="toolbar"><div class="week-control"><button id="previous-month" aria-label="Previous month">‹</button><strong>${first.toLocaleDateString('en-US',{month:'long',year:'numeric'})}</strong><button id="following-month" aria-label="Next month">›</button><button id="current-month">This month</button></div><div class="calendar-legend"><span>◌ Planned</span><span>✓ Made</span></div></div><section class="panel month-calendar"><div class="calendar-weekdays">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>`<span>${d}</span>`).join('')}</div><div class="calendar-grid">${Array.from({length:count},(_,i)=>{const d=new Date(start);d.setDate(d.getDate()+i);const key=dateKey(d),planned=plannedOn(key),made=state.history.filter(h=>h.date===key);return `<button class="calendar-cell ${key.slice(0,7)!==calendarMonth?'other-month':''} ${key===dateKey(new Date())?'calendar-today':''}" data-calendar-day="${key}" aria-label="${d.toLocaleDateString('en-US',{month:'long',day:'numeric'})}, ${planned.length} planned, ${made.length} made"><span class="calendar-number">${d.getDate()}</span>${planned.map(m=>{const r=state.recipes.find(r=>r.id===m.recipeId);return r?`<span class="calendar-event"><span>◌ ${esc(m.slot)}</span>${esc(r.name)}</span>`:'';}).join('')}${made.map(h=>`<span class="calendar-event cooked"><span>✓ Made</span>${esc(h.recipeName)}</span>`).join('')}</button>`;}).join('')}</div></section><section class="section"><div class="section-heading"><div><h2>Around your table</h2><p>Your cooking history · ${history.length} meal${history.length===1?'':'s'} made</p></div></div><div class="panel history-list">${history.slice(0,30).map(h=>`<div class="history-row"><span class="history-check">✓</span><div><strong>${esc(h.recipeName)}</strong><small>${esc(h.notes||'A homemade moment.')} · ${h.servings} servings</small></div><span>${date(h.date).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})}</span><button class="button small" data-edit-history="${h.id}">Edit</button></div>`).join('')||empty('Your homemade memories start here.')}</div>${history.length>30?'<p class="help-text">Showing your 30 most recent meals. All entries remain visible on their calendar dates.</p>':''}</section>`;}
 function dayDetails(day){const planned=plannedOn(day),made=state.history.filter(h=>h.date===day);modal(date(day).toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'}),`<h3>On the menu</h3>${planned.map(m=>{const r=state.recipes.find(r=>r.id===m.recipeId);return r?`<div class="day-meal"><span><strong>${esc(r.name)}</strong><small>${m.slot} · ${m.servings} servings</small></span>${madeCheckbox(m)}</div>`:'';}).join('')||'<p>No meals planned for this day.</p>'}<h3>Made this day</h3>${made.map(h=>`<div class="day-meal"><span><strong>✓ ${esc(h.recipeName)}</strong><small>${esc(h.notes)} · ${h.servings} servings</small></span><button class="button small" data-day-history="${h.id}">Edit</button></div>`).join('')||'<p>No cooking recorded yet.</p>'}<div class="form-actions"><button class="button" id="plan-day">Plan a meal</button><button class="button primary" id="log-day">Log a cooked meal</button></div>`);bindMadeControls();document.querySelectorAll('[data-day-cook]').forEach(b=>b.onclick=()=>{const m=state.plan.find(p=>p.id===b.dataset.dayCook);cookForm(m.recipeId,m,day);});document.querySelectorAll('[data-day-history]').forEach(b=>b.onclick=()=>{const h=state.history.find(h=>h.id===b.dataset.dayHistory);cookForm(h.recipeId,null,h.date,h);});on('plan-day',()=>{week=monday(date(day));mealForm({day:(date(day).getDay()+6)%7});});on('log-day',()=>cookForm(undefined,null,day));}
 function madeCheckbox(meal){const made=state.history.some(h=>h.mealId===meal.id);return `<label class="made-check ${made?'is-made':''}"><input type="checkbox" data-made-meal="${meal.id}" aria-label="Mark meal as cooked: ${esc(state.recipes.find(r=>r.id===meal.recipeId)?.name||'planned meal')}" ${made?'checked':''}><span>${made?'Meal cooked':'Mark as cooked'}</span></label>`;}
 function bindMadeControls(){document.querySelectorAll('[data-made-meal]').forEach(input=>input.onchange=()=>{const meal=state.plan.find(m=>m.id===input.dataset.madeMeal);if(!meal)return;const entry=state.history.find(h=>h.mealId===meal.id);input.checked=Boolean(entry);if(entry){confirmAction('Undo cooked meal?','This removes the cooking record and returns the quantities deducted for this meal to your pantry.',()=>{state=removeCooking(state,entry.id);save();render();toast('Meal unchecked. Ingredients returned to your pantry.');});}else cookForm(meal.recipeId,meal);});}
@@ -448,6 +550,7 @@ function validateIds(data){
   }
 }
 async function calendarSubscription(method='GET',rotate=false){
+  if(cloud?.kitchenId)return;
   if(!cloud.user){modal('Meals on your calendar',`<p>Sign in to create your personal meal-calendar subscription for Google Calendar, Apple Calendar, and other calendar apps.</p><button class="button primary" id="calendar-login">Sign in & sync</button>`);on('calendar-login',()=>location.assign('/login'));return;}
   const account=cloud.user.id;
   modal('Connect your meal calendar','<p>Loading your calendar subscription…</p>');
@@ -480,8 +583,8 @@ function paintSyncUI(){if(offlinePage){if($('#offline-sync-note'))$('#offline-sy
 function downloadKitchen(data,filename='stock-and-simmer-backup.json'){const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function reviewConflict(){if(!cloud.conflict)return;modal('Choose which kitchen to keep',`<p>These items changed on both devices:</p><ul class="conflict-list">${cloud.conflict.conflicts.map(c=>`<li>${esc(c)}</li>`).join('')}</ul><p>Changes are paused. Choosing a version replaces the whole kitchen with that version. Download both backups before choosing if you want to keep a copy.</p><div class="settings-actions"><button class="button" id="backup-here">Download this device</button><button class="button" id="backup-there">Download cloud version</button></div><div class="form-actions"><button class="button" id="use-cloud">Keep cloud kitchen</button><button class="button primary" id="use-local">Keep this device’s kitchen</button></div>`);on('backup-here',()=>downloadKitchen(cloud.local,'stock-and-simmer-this-device.json'));on('backup-there',()=>downloadKitchen(cloud.conflict.remote.state,'stock-and-simmer-cloud.json'));on('use-cloud',()=>{$('#modal').close();cloud.resolveConflict('cloud');});on('use-local',()=>{$('#modal').close();cloud.resolveConflict('local');});}
 function confirmClearDevice(){
-  const unsynced=cloud.hasUnsyncedChanges();
-  modal('Sign out and clear this device?',`<p>This removes this account’s saved kitchen and any guest kitchen from this browser. Your synced kitchen and calendar subscription stay in your account.</p>${unsynced?'<p class="form-error">You have changes that haven’t synced. Download a backup or cancel and sync first. Clearing this device discards those changes.</p>':''}<div class="form-actions"><button class="button" id="cancel-device-clear">Cancel</button><button class="button" id="backup-before-clear">Download backup</button><button class="button primary" id="confirm-device-clear">${unsynced?'Discard changes, clear and sign out':'Clear and sign out'}</button></div>`);
+  const unsynced=cloud.hasUnsyncedChanges({allKitchens:true});
+  modal('Sign out and clear this device?',`<p>This removes this account’s personal and shared kitchen caches and the guest kitchen from this browser. Your synced data stays in your account.</p>${unsynced?'<p class="form-error">You have changes that haven’t synced. Download a backup or cancel and sync first. Clearing this device discards those changes.</p>':''}<div class="form-actions"><button class="button" id="cancel-device-clear">Cancel</button><button class="button" id="backup-before-clear">Download backup</button><button class="button primary" id="confirm-device-clear">${unsynced?'Discard changes, clear and sign out':'Clear and sign out'}</button></div>`);
   on('cancel-device-clear',settings);
   on('backup-before-clear',()=>downloadKitchen(backupState()));
   on('confirm-device-clear',()=>logout({clearDevice:true,discardUnsynced:unsynced}));

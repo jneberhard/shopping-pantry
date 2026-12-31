@@ -69,15 +69,23 @@ Use a separate Neon branch/database and secret for development and preview deplo
 
 ## Accounts and data
 
-- Every API request verifies the session server-side. The authenticated account determines the household; a client cannot choose another account's household ID.
+- Every kitchen API request verifies the session server-side. An account can access its own kitchen and kitchens where it is a current member. The server checks membership for each shared read or write.
 - Accounts, sessions, pantry records, recipes, recipe ingredients, plans, shopping extras, checks, and cooking history are relational Prisma models. Cooking history retains a recipe's name after recipe deletion.
-- Each account owns one private kitchen in this version. Multiple people sharing a household through invitations is a later feature.
+- Each account keeps its own kitchen and can join kitchens its owners share. Personal and shared kitchen caches and pending offline changes use separate keys.
 - Better Auth handles password hashing and secure session cookies. Database-backed auth rate limiting works across server instances.
 - Account caches use separate browser-storage keys. Signing into an account does not silently import the guest kitchen. **Your kitchen → Sign out and clear this device** clears the signed-in account cache and guest kitchen; it leaves the synced kitchen intact. If changes are unsynced, download a backup or wait for sync before clearing.
 - Signed-in edits save locally first, then sync. The complete kitchen is validated and written in one transaction with an optimistic revision check. Independent record edits merge; edits to the same record pause for an explicit choice with both backups available.
 - Open Stock & Simmer while connected to save the app files and your shopping list on this browser. When **Available offline on this device** appears on the shopping list, reopening the site without a connection opens the saved list. Check-offs are saved locally and sync when the site is open again with a connection and the same account is signed in. Signing out hides the account’s offline list. Clearing browser data can remove changes that haven’t synced.
 - Sync currently replaces the household's records atomically per revision. This is suitable for the initial bounded kitchen dataset; incremental per-record writes can replace it as usage grows.
 - Self-service account deletion is not implemented yet. Configure and test recovery and email verification before onboarding users.
+
+## Shared kitchens
+
+Open your account menu, choose **Kitchens**, and create an invite link from your own kitchen. Send the link directly to the person you want to invite. The first signed-in account that accepts it joins the kitchen. Links expire after 48 hours, and the owner can cancel an unused link.
+
+Use **Kitchens** to switch between your own kitchen and kitchens you’ve joined. Members can read and edit the saved pantry, recipes, meal plan, cooking records, and shopping list. Only the owner can manage access and calendar subscriptions. **Remove access** blocks the member’s future online reads and writes. Offline devices learn about the removal when they reconnect.
+
+Apply the shared-kitchens migration before deploying this version.
 
 ## Email verification and password recovery
 
