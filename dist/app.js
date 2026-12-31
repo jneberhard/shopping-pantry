@@ -1,3 +1,4 @@
+import {parseReceipt,addReceiptItems,maxReceiptItems,maxReceiptText} from './receipt.js';
 import {barcodeKey,barcodeCandidates,barcodeDefaults,barcodeProductValid,addBarcodeStock,removeBarcodeStock} from './barcodes.js';
 import {recommendRecipes} from './recommendations.js';
 import {base,shoppingList,monday,shiftWeek,normalize,dateKey} from './logic.js';
@@ -31,7 +32,7 @@ if(view==='shopping'&&/^\d{4}-\d{2}-\d{2}$/.test(savedWeek)){
   const parsed=new Date(savedWeek+'T12:00:00');
   if(Number.isFinite(parsed.getTime())&&monday(parsed)===savedWeek)week=savedWeek;
 }
-let cloud,stopBarcodeCamera,offlineReady=false;
+let cloud,stopBarcodeCamera,stopReceiptScan,offlineReady=false;
 function savedOfflineSession(){
   const session=offlineSession(localStorage);
   return session&&session.expiresAt>Date.now()?session:null;
@@ -67,7 +68,7 @@ function title(kicker,heading,desc,actions=''){return `<div class="page-heading"
 function demoBanner(){return state.demo?`<div class="demo-banner"><span><strong>A taste of what’s possible.</strong> You’re exploring a sample kitchen. Make it yours whenever you’re ready.</span><button id="clear-demo">Start my kitchen</button></div>`:'';}
 function home(){const planned=state.plan.filter(m=>m.week===week);return `${title('YOUR KITCHEN, CONNECTED','A good week starts here.','A little less “what’s for dinner?” A little more looking forward to it.',`<button class="button primary" data-nav="planner">＋ Plan a meal</button>`)}${demoBanner()}<section class="hero"><div class="hero-copy"><div class="eyebrow">FROM PANTRY TO PLATE</div><h2>Less guesswork.<br>More good food.</h2><p>Bring your pantry, recipes, and plans together.<br>We’ll take care of the shopping list.</p><button class="button light" id="suggest-dinners-home">Suggest dinners</button><div class="hero-foot">A plan that starts with what you already have.</div></div><div class="hero-image"><img src="${photos.salad}" alt="A colorful bowl of fresh vegetables"><span class="hero-label">A fresh start for your kitchen <span>✳</span></span></div></section><section class="stats"><button data-nav="pantry"><span class="stat-icon">▤</span><div><strong>${state.pantry.length}</strong><span>items in your pantry</span></div><span class="stat-link">View pantry</span></button><button data-nav="planner"><span class="stat-icon peach">▦</span><div><strong>${planned.length}</strong><span>meals planned this week</span></div><span class="stat-link">View plan</span></button><button data-nav="shopping"><span class="stat-icon yellow">♧</span><div><strong>${needs().length}</strong><span>ingredients to pick up</span></div><span class="stat-link">View list</span></button></section><section class="section"><div class="section-heading"><div><h2>On the menu this week</h2><p>${weekLabel()} <span class="tiny-pill">${planned.length} meals planned</span></p></div><button class="text-button" data-nav="planner">Open meal planner</button></div><div class="week-strip">${Array.from({length:7},(_,i)=>{const day=date(week);day.setDate(day.getDate()+i);const meals=planned.filter(m=>m.day===i);return `<button class="day-preview ${dateKey(day)===dateKey(new Date())?'today':''}" data-day="${i}"><div>${day.toLocaleDateString('en-US',{weekday:'short'})}<span>${day.getDate()}</span></div>${meals.length?meals.map(m=>{const r=state.recipes.find(r=>r.id===m.recipeId);return r?`<img src="${esc(r.image||photos.salad)}" alt=""><small>${esc(r.name)}</small>`:'';}).join(''):'<span class="day-add">＋</span><small class="muted">Something delicious?</small>'}</button>`;}).join('')}</div></section><section class="section"><div class="section-heading"><div><div class="eyebrow">A LITTLE INSPIRATION</div><h2>Good food, within reach</h2><p>Your recipes, ready for the week ahead.</p></div><button class="text-button" data-nav="recipes">Browse recipes</button></div><div class="recipe-grid">${state.recipes.slice(0,3).map(recipeCard).join('')||empty('Your recipe book starts here.','Add a recipe','recipes')}</div></section>`;}
 function empty(text,label,nav){return `<div class="empty"><span>♧</span><h3>${text}</h3>${nav?`<button class="button" data-nav="${nav}">${label}</button>`:''}</div>`;}
-function pantry(){const items=state.pantry.filter(p=>(filter==='All'||p.location===filter)&&normalize(p.name).includes(normalize(search)));return `${title('KNOW WHAT YOU HAVE','My pantry','Your shelves, fridge, and freezer. All in one place.',`<button class="button" data-nav="recommend">Use what I have</button><button class="button" id="audit">${audit?'Finish audit':'☷ Audit pantry'}</button><button class="button" id="scan-add">Scan to add</button><button class="button" id="scan-remove">Scan to remove</button><button class="button primary" id="add-item">＋ Add item</button>`)}${audit?'<div class="notice">Audit mode: count what you have and update each quantity. Changes save as you go.</div>':''}<div class="toolbar"><div class="tabs">${['All','Pantry','Fridge','Freezer','Counter'].map(t=>`<button data-filter="${t}" class="${filter===t?'selected':''}">${t}</button>`).join('')}</div><input class="search" id="search" type="search" placeholder="Search your pantry…" value="${esc(search)}" aria-label="Search pantry"></div><div class="panel inventory"><div class="table-head"><span>Ingredient</span><span>On hand</span><span>Location</span><span>Best before</span><span></span></div>${items.map(p=>`<div class="inventory-row"><div class="ingredient-name"><span class="ingredient-icon">${{'Produce':'♧','Grains':'▧','Dairy & eggs':'◉','Staples':'◈'}[p.category]||'▤'}</span><span><strong>${esc(p.name)}</strong><small>${esc(p.category)}${p.useSoon===true?' · Use soon':''}${p.packageQuantity?` · ${fmt(p.packageQuantity)} ${esc(p.packageUnit)} per ${esc(p.unit)}`:''}</small></span></div><div>${audit?`<input type="number" min="0" step="any" aria-label="Count ${esc(p.name)}" data-count="${p.id}" value="${p.quantity}">`:fmt(p.quantity)} <span class="muted">${esc(p.unit)}</span></div><span class="location">${esc(p.location)}</span><span class="${p.expiry&&p.expiry<dateKey(new Date())?'expired':'muted'}">${p.expiry?date(p.expiry).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'Not set'}</span><button class="button small" data-edit-item="${p.id}">Edit</button></div>`).join('')||empty('No ingredients here yet.')}<div class="table-footer">${items.length} items <span>Keep quantities current for a more accurate shopping list.</span></div></div><p class="help-text">Ingredient names connect your pantry and recipes. Use the same name in both, such as “Cherry tomatoes”.</p>`;}
+function pantry(){const items=state.pantry.filter(p=>(filter==='All'||p.location===filter)&&normalize(p.name).includes(normalize(search)));return `${title('KNOW WHAT YOU HAVE','My pantry','Your shelves, fridge, and freezer. All in one place.',`<button class="button" data-nav="recommend">Use what I have</button><button class="button" id="audit">${audit?'Finish audit':'☷ Audit pantry'}</button><button class="button" id="scan-add">Scan to add</button><button class="button" id="scan-remove">Scan to remove</button><button class="button" id="scan-receipt">Scan Receipt</button><button class="button primary" id="add-item">＋ Add item</button>`)}${audit?'<div class="notice">Audit mode: count what you have and update each quantity. Changes save as you go.</div>':''}<div class="toolbar"><div class="tabs">${['All','Pantry','Fridge','Freezer','Counter'].map(t=>`<button data-filter="${t}" class="${filter===t?'selected':''}">${t}</button>`).join('')}</div><input class="search" id="search" type="search" placeholder="Search your pantry…" value="${esc(search)}" aria-label="Search pantry"></div><div class="panel inventory"><div class="table-head"><span>Ingredient</span><span>On hand</span><span>Location</span><span>Best before</span><span></span></div>${items.map(p=>`<div class="inventory-row"><div class="ingredient-name"><span class="ingredient-icon">${{'Produce':'♧','Grains':'▧','Dairy & eggs':'◉','Staples':'◈'}[p.category]||'▤'}</span><span><strong>${esc(p.name)}</strong><small>${esc(p.category)}${p.useSoon===true?' · Use soon':''}${p.packageQuantity?` · ${fmt(p.packageQuantity)} ${esc(p.packageUnit)} per ${esc(p.unit)}`:''}</small></span></div><div>${audit?`<input type="number" min="0" step="any" aria-label="Count ${esc(p.name)}" data-count="${p.id}" value="${p.quantity}">`:fmt(p.quantity)} <span class="muted">${esc(p.unit)}</span></div><span class="location">${esc(p.location)}</span><span class="${p.expiry&&p.expiry<dateKey(new Date())?'expired':'muted'}">${p.expiry?date(p.expiry).toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'Not set'}</span><button class="button small" data-edit-item="${p.id}">Edit</button></div>`).join('')||empty('No ingredients here yet.')}<div class="table-footer">${items.length} items <span>Keep quantities current for a more accurate shopping list.</span></div></div><p class="help-text">Ingredient names connect your pantry and recipes. Use the same name in both, such as “Cherry tomatoes”.</p>`;}
 function weekControl(){return `<div class="week-control"><button id="prev-week" aria-label="Previous week">‹</button><span>${weekLabel()}</span><button id="next-week" aria-label="Next week">›</button><button id="this-week">Today</button></div>`;}
 function planner(){return `${title('MAKE ROOM FOR GOOD FOOD','Your week, on a plate.','Plan the meals. We’ll find what’s missing from your pantry.',`<button class="button" data-nav="shopping">View shopping list</button><button class="button" id="add-meal">＋ Plan a meal</button><button class="button primary" id="suggest-dinners">Suggest dinners</button>`)}<div class="toolbar">${weekControl()}<span class="muted">Plan for any day, any appetite.</span></div><div class="planner">${Array.from({length:7},(_,i)=>{const d=date(week);d.setDate(d.getDate()+i);return `<section class="plan-day"><div class="plan-date"><strong>${d.toLocaleDateString('en-US',{weekday:'long'})}</strong><span>${d.toLocaleDateString('en-US',{month:'short',day:'numeric'})}</span></div><div class="meal-slots">${['Breakfast','Lunch','Dinner'].map(slot=>{const m=state.plan.find(p=>p.week===week&&p.day===i&&p.slot===slot),r=m&&state.recipes.find(r=>r.id===m.recipeId);return `<div class="meal-slot"><span class="meal-label">${slot}</span>${r?`<div class="planned-meal"><button data-recipe="${r.id}" class="meal-detail"><img src="${esc(r.image||photos.salad)}" alt=""><span><strong>${esc(r.name)}</strong><small>${m.servings} servings · ${r.minutes} min</small></span></button><div class="meal-tools">${madeCheckbox(m)}<button data-edit-meal="${m.id}" aria-label="Edit ${esc(r.name)}">Edit</button><button data-remove-meal="${m.id}" aria-label="Remove ${esc(r.name)}">×</button></div></div>`:`<button class="add-slot" data-slot="${i}|${slot}">＋ Plan ${slot.toLowerCase()}</button>`}</div>`;}).join('')}</div></section>`;}).join('')}</div>`;}
 function recipes(){const visible=state.recipes.filter(r=>(filter==='All'||r.category===filter)&&normalize(r.name).includes(normalize(search)));return `${title('KEEP THE KEEPERS','Your recipe book.','Weeknight favorites, slow Sunday staples, and everything in between.',`<button class="button primary" id="add-recipe">＋ Add recipe</button><button class="button" data-nav="recommend">Use what I have</button>`)}<div class="toolbar"><div class="tabs">${['All',...new Set(state.recipes.map(r=>r.category))].map(t=>`<button data-filter="${esc(t)}" class="${filter===t?'selected':''}">${esc(t)}</button>`).join('')}</div><input class="search" id="search" type="search" placeholder="Find a recipe…" value="${esc(search)}" aria-label="Search recipes"></div><div class="recipe-grid library">${visible.map(recipeCard).join('')||empty('No recipes found.')}</div>`;}
@@ -143,9 +144,9 @@ on('previous-month',()=>changeMonth(-1));on('following-month',()=>changeMonth(1)
 on('calendar-subscription',()=>calendarSubscription());
 bindMadeControls();
 document.querySelectorAll('[data-calendar-day]').forEach(e=>e.onclick=()=>dayDetails(e.dataset.calendarDay));
-document.querySelectorAll('[data-nav]').forEach(e=>e.onclick=ev=>{ev.preventDefault();goto(e.dataset.nav);});document.querySelectorAll('[data-recipe]').forEach(e=>e.onclick=()=>showRecipe(e.dataset.recipe));document.querySelectorAll('[data-plan]').forEach(e=>e.onclick=()=>mealForm({recipeId:e.dataset.plan}));document.querySelectorAll('[data-day]').forEach(e=>e.onclick=()=>mealForm({day:Number(e.dataset.day)}));document.querySelectorAll('[data-filter]').forEach(e=>e.onclick=()=>{filter=e.dataset.filter;render();});$('#search')?.addEventListener('input',e=>{const pos=e.target.selectionStart;search=e.target.value;render();$('#search').focus();$('#search').setSelectionRange(pos,pos);});on('add-item',()=>itemForm());on('scan-add',()=>barcodeDialog('add'));on('scan-remove',()=>barcodeDialog('remove'));document.querySelectorAll('[data-edit-item]').forEach(e=>e.onclick=()=>itemForm(state.pantry.find(p=>p.id===e.dataset.editItem)));on('audit',()=>{audit=!audit;render();});document.querySelectorAll('[data-count]').forEach(e=>e.onchange=()=>{if(!e.validity.valid||e.value==='')return;state.pantry.find(p=>p.id===e.dataset.count).quantity=Number(e.value);save();});on('add-recipe',()=>recipeForm());on('add-meal',()=>mealForm());on('suggest-dinners',weeklyPlanning);on('suggest-dinners-home',()=>{goto('planner');weeklyPlanning();});document.querySelectorAll('[data-slot]').forEach(e=>e.onclick=()=>{const [day,slot]=e.dataset.slot.split('|');mealForm({day:Number(day),slot});});document.querySelectorAll('[data-edit-meal]').forEach(e=>e.onclick=()=>mealForm(state.plan.find(m=>m.id===e.dataset.editMeal)));document.querySelectorAll('[data-remove-meal]').forEach(e=>e.onclick=()=>{state.plan=state.plan.filter(m=>m.id!==e.dataset.removeMeal);save();render();toast('Meal removed. Shopping list updated.');});bindShopping();on('purchase',purchase);on('add-grocery',groceryForm);document.querySelectorAll('[data-remove-extra]').forEach(e=>e.onclick=ev=>{ev.preventDefault();state.custom=state.custom.filter(c=>c.id!==e.dataset.removeExtra);save();render();});on('print',()=>window.print());on('settings',settings);on('clear-demo',()=>confirmAction('Start your own kitchen?','This clears the sample pantry, recipes, and meal plans. Add your own ingredients and favorites next.',()=>{replaceKitchen(emptyKitchen());goto('pantry');toast('Your kitchen is ready. Add your first ingredient.');}));}
+document.querySelectorAll('[data-nav]').forEach(e=>e.onclick=ev=>{ev.preventDefault();goto(e.dataset.nav);});document.querySelectorAll('[data-recipe]').forEach(e=>e.onclick=()=>showRecipe(e.dataset.recipe));document.querySelectorAll('[data-plan]').forEach(e=>e.onclick=()=>mealForm({recipeId:e.dataset.plan}));document.querySelectorAll('[data-day]').forEach(e=>e.onclick=()=>mealForm({day:Number(e.dataset.day)}));document.querySelectorAll('[data-filter]').forEach(e=>e.onclick=()=>{filter=e.dataset.filter;render();});$('#search')?.addEventListener('input',e=>{const pos=e.target.selectionStart;search=e.target.value;render();$('#search').focus();$('#search').setSelectionRange(pos,pos);});on('add-item',()=>itemForm());on('scan-add',()=>barcodeDialog('add'));on('scan-remove',()=>barcodeDialog('remove'));on('scan-receipt',receiptDialog);document.querySelectorAll('[data-edit-item]').forEach(e=>e.onclick=()=>itemForm(state.pantry.find(p=>p.id===e.dataset.editItem)));on('audit',()=>{audit=!audit;render();});document.querySelectorAll('[data-count]').forEach(e=>e.onchange=()=>{if(!e.validity.valid||e.value==='')return;state.pantry.find(p=>p.id===e.dataset.count).quantity=Number(e.value);save();});on('add-recipe',()=>recipeForm());on('add-meal',()=>mealForm());on('suggest-dinners',weeklyPlanning);on('suggest-dinners-home',()=>{goto('planner');weeklyPlanning();});document.querySelectorAll('[data-slot]').forEach(e=>e.onclick=()=>{const [day,slot]=e.dataset.slot.split('|');mealForm({day:Number(day),slot});});document.querySelectorAll('[data-edit-meal]').forEach(e=>e.onclick=()=>mealForm(state.plan.find(m=>m.id===e.dataset.editMeal)));document.querySelectorAll('[data-remove-meal]').forEach(e=>e.onclick=()=>{state.plan=state.plan.filter(m=>m.id!==e.dataset.removeMeal);save();render();toast('Meal removed. Shopping list updated.');});bindShopping();on('purchase',purchase);on('add-grocery',groceryForm);document.querySelectorAll('[data-remove-extra]').forEach(e=>e.onclick=ev=>{ev.preventDefault();state.custom=state.custom.filter(c=>c.id!==e.dataset.removeExtra);save();render();});on('print',()=>window.print());on('settings',settings);on('clear-demo',()=>confirmAction('Start your own kitchen?','This clears the sample pantry, recipes, and meal plans. Add your own ingredients and favorites next.',()=>{replaceKitchen(emptyKitchen());goto('pantry');toast('Your kitchen is ready. Add your first ingredient.');}));}
 function on(id,fn){const e=document.getElementById(id);if(e)e.onclick=fn;}
-function modal(title,body){stopBarcodeCamera?.();stopBarcodeCamera=null;const d=$('#modal');d.innerHTML=`<div class="modal-top"><h2 id="modal-title">${title}</h2><button id="close-modal" aria-label="Close dialog">×</button></div>${body}`;d.setAttribute('aria-labelledby','modal-title');on('close-modal',()=>d.close());if(!d.open)d.showModal();}
+function modal(title,body){stopReceiptScan?.();stopReceiptScan=null;stopBarcodeCamera?.();stopBarcodeCamera=null;const d=$('#modal');d.innerHTML=`<div class="modal-top"><h2 id="modal-title">${title}</h2><button id="close-modal" aria-label="Close dialog">×</button></div>${body}`;d.setAttribute('aria-labelledby','modal-title');on('close-modal',()=>d.close());if(!d.open)d.showModal();}
 function options(values,current){return values.map(v=>`<option ${v===current?'selected':''} value="${esc(v)}">${esc(unitLabels[v]||v)}</option>`).join('');}
 function field(label,input){return `<label class="field"><span>${label}</span>${input}</label>`;}
 function actions(label,deleteId=''){return `<div class="form-actions">${deleteId?`<button type="button" class="text-button danger" id="${deleteId}">Delete</button>`:''}<button type="submit" class="button primary">${label}</button></div>`;}
@@ -205,6 +206,107 @@ function itemForm(item={},scan=false){
     save();$('#modal').close();render();toast('Pantry saved. Shopping list updated.');
   };
   on('delete-item',()=>confirmAction('Delete this ingredient?',`Remove ${esc(item.name)} from your pantry?`,()=>{state.pantry=state.pantry.filter(p=>p.id!==item.id);save();render();}));
+}
+
+
+function receiptDialog(){
+  const identity=()=>JSON.stringify([cloud?.user?.id??null,cloud?.kitchenId??null]);
+  const openedFor=identity();
+  if(cloud?.user&&!hasAccountList){toast('Wait for your kitchen to finish loading.');return;}
+  modal('Scan Receipt',`<p>Photograph or upload a grocery receipt. Text recognition runs on this device. Nothing is added until you review and confirm the items.</p>
+    <div class="receipt-upload"><label class="button receipt-file">Take a photo<input id="receipt-camera" type="file" accept="image/*" capture="environment" aria-label="Take a receipt photo"></label>
+    <label class="button receipt-file">Choose image<input id="receipt-upload" type="file" accept="image/*" aria-label="Choose a receipt image"></label></div>
+    <p class="help-text" id="receipt-status" role="status" aria-live="polite">Use a clear, well-lit photo with the entire receipt visible. First scan downloads the local recognition files.</p>
+    <button class="button" type="button" id="receipt-stop" hidden>Cancel scan</button>
+    <label class="field"><span>Receipt text (editable, or paste text manually)</span><textarea id="receipt-text" rows="5" maxlength="${maxReceiptText}" placeholder="MILK 3.49&#10;BANANAS 1.25"></textarea></label>
+    <button class="button" id="receipt-review" type="button">Review detected items</button>
+    <form id="receipt-form" novalidate>
+      <p class="help-text" id="receipt-summary">Verify names, quantities and storage locations before adding. Uncheck anything you don't want to include.</p>
+      <datalist id="receipt-names">${[...new Set([...state.pantry.map(p=>p.name),...state.recipes.flatMap(r=>r.ingredients.map(i=>i.name))])].slice(0,1000).map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
+      <div id="receipt-rows"></div>
+      <div class="receipt-upload"><button class="button" type="button" id="receipt-manual">+ Add item manually</button><button class="button" type="button" id="receipt-uncheck" hidden>Uncheck all</button></div>
+      <p class="form-error" id="receipt-error" role="alert"></p>
+      <div class="form-actions"><button class="button" type="button" id="receipt-cancel">Cancel</button><button class="button primary" type="submit" id="receipt-save" disabled>Add selected to pantry</button></div>
+    </form>`);
+  const form=$('#receipt-form'),list=$('#receipt-rows'),status=$('#receipt-status'),text=$('#receipt-text'),error=$('#receipt-error'),saveButton=$('#receipt-save');
+  const camera=$('#receipt-camera'),upload=$('#receipt-upload'),stop=$('#receipt-stop');
+  let controller=null,saving=false;
+  const active=()=>$('#modal').open&&form.isConnected&&identity()===openedFor;
+  function setBusy(busy){camera.disabled=upload.disabled=busy;stop.hidden=!busy;$('#receipt-review').disabled=busy;$('#receipt-manual').disabled=busy;saveButton.disabled=busy||!list.querySelector('[name="include"]:checked');}
+  function updateCount(){
+    const count=list.querySelectorAll('[name="include"]:checked').length;
+    $('#receipt-summary').textContent=count+' selected. Verify names, quantities and storage before adding.';
+    saveButton.disabled=Boolean(controller)||saving||count===0;
+    $('#receipt-uncheck').hidden=!list.children.length;
+    $('#receipt-manual').disabled=Boolean(controller)||list.children.length>=maxReceiptItems;
+  }
+  function addRow(row={}){
+    if(list.children.length>=maxReceiptItems)return;
+    const {name='',quantity=1,unit='each',category='Other',location='Pantry',include=true,source=''}=row;
+    const el=document.createElement('fieldset');el.className='receipt-row';
+    el.innerHTML=`<legend><label class="receipt-select"><input type="checkbox" name="include" ${include?'checked':''}> Include item</label></legend>
+      ${source?`<p class="help-text receipt-original">${esc(source)}</p>`:''}
+      ${field('Ingredient name',`<input type="text" name="name" maxlength="100" value="${esc(name)}" list="receipt-names" placeholder="e.g. Milk" required>`)}
+      <div class="form-grid">${field('Quantity purchased',`<input type="number" name="quantity" min="0.000001" max="${maxStockQuantity}" step="any" required value="${quantity}">`)}
+      ${field('Unit',`<select name="unit">${options(units,unit)}</select>`)}</div>
+      <div class="form-grid">${field('Category',`<select name="category">${options(categories,category)}</select>`)}
+      ${field('Store in',`<select name="location">${options(storageLocations,location)}</select>`)}</div>
+      <button class="text-button danger" type="button" data-remove-receipt>Remove row</button>`;
+    const check=el.querySelector('[name="include"]');
+    function toggle(){for(const input of el.querySelectorAll('input:not([name="include"]),select'))input.disabled=!check.checked;el.classList.toggle('receipt-excluded',!check.checked);updateCount();}
+    check.onchange=toggle;
+    el.querySelector('[data-remove-receipt]').onclick=()=>{el.remove();updateCount();};
+    list.append(el);toggle();
+  }
+  function review(){
+    if(!active())return;
+    if(list.children.length&&!confirm('Replace the current review rows with the receipt text?'))return;
+    list.replaceChildren();error.textContent='';
+    const rows=parseReceipt(text.value,state.pantry);
+    rows.forEach(addRow);updateCount();
+    status.textContent=rows.length?'Review the items below. Abbreviations and quantities may need correction.':'No priced grocery items were recognized. Try a clearer image, edit the text, or add items manually.';
+  }
+  function cancelScan(){if(controller){controller.abort();controller=null;}if(active()){setBusy(false);updateCount();}}
+  const cleanup=()=>{cancelScan();text.value='';list.replaceChildren();camera.value=upload.value='';window.removeEventListener('pagehide',cleanup);};
+  stopReceiptScan=cleanup;window.addEventListener('pagehide',cleanup,{once:true});
+  stop.onclick=()=>{cancelScan();status.textContent='Scan cancelled. You can select another image or paste text.';};
+  async function scan(input){
+    const file=input.files?.[0];input.value='';
+    if(!file||!active()||controller)return;
+    if(list.children.length&&!confirm('Scan a new receipt and replace the current review?'))return;
+    const job=new AbortController();controller=job;setBusy(true);error.textContent='';status.textContent='Loading the on-device scanner…';
+    try{
+      const {recognizeReceipt}=await import('/ocr/receipt-ocr.js');
+      if(job.signal.aborted||!active())return;
+      const result=await recognizeReceipt(file,{signal:job.signal,onProgress:p=>{if(controller===job&&active())status.textContent=p;}});
+      if(controller!==job||!active())return;
+      text.value=result.slice(0,maxReceiptText);list.replaceChildren();
+      review();
+    }catch(err){if(controller===job&&active())status.textContent=err?.name==='AbortError'?'Scan cancelled.': 'Could not read this image. Try a clear JPEG or PNG, or paste the receipt text.';}
+    finally{if(controller===job){controller=null;if(active()){setBusy(false);updateCount();}}}
+  }
+  camera.onchange=()=>scan(camera);upload.onchange=()=>scan(upload);
+  on('receipt-review',review);
+  on('receipt-manual',()=>{addRow();list.lastElementChild?.querySelector('[name="name"]')?.focus();updateCount();});
+  on('receipt-uncheck',()=>{for(const box of list.querySelectorAll('[name="include"]')){box.checked=false;box.onchange();}});
+  on('receipt-cancel',()=>$('#modal').close());
+  form.onsubmit=event=>{
+    event.preventDefault();if(saving||controller)return;
+    if(!active()||(cloud?.user&&!hasAccountList)||cloud?.signingOut||cloud?.status==='revoked'){error.textContent='Your kitchen changed. Close and reopen Scan Receipt to avoid adding to the wrong kitchen.';return;}
+    const rows=[];
+    for(const el of list.children){
+      if(!el.querySelector('[name="include"]').checked)continue;
+      const get=name=>el.querySelector('[name="'+name+'"]');
+      for(const input of el.querySelectorAll('input:not([name="include"]),select'))if(!input.reportValidity())return;
+      rows.push({name:get('name').value,quantity:Number(get('quantity').value),unit:get('unit').value,category:get('category').value,location:get('location').value});
+    }
+    saving=true;saveButton.disabled=true;
+    try{
+      const next=addReceiptItems(state,rows,uid);validateBackup(next);validateIds(next);
+      state=next;save();$('#modal').close();render();toast(rows.length+' receipt item'+(rows.length===1?'':'s')+' added to your pantry.');
+    }catch(err){error.textContent=err?.message||'Check the selected items and try again.';saving=false;updateCount();}
+  };
+  updateCount();
 }
 
 function barcodeDialog(mode){
@@ -582,7 +684,7 @@ window.addEventListener('focus',retrySync);
 if(offlinePage)window.addEventListener('pageshow',event=>{if(event.persisted)retrySync();});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')retrySync();});
 window.addEventListener('beforeunload',e=>{if(cloud.dirty||cloud.conflict){e.preventDefault();e.returnValue='';}});
-$('#modal').addEventListener('close',()=>{stopBarcodeCamera?.();stopBarcodeCamera=null;render();});
+$('#modal').addEventListener('close',()=>{stopReceiptScan?.();stopReceiptScan=null;stopBarcodeCamera?.();stopBarcodeCamera=null;render();});
 if(new URL(location.href).searchParams.has('reset-password'))location.replace('/login'+location.search);
 function lastMade(recipeId){const entries=state.history.filter(h=>h.recipeId===recipeId).sort((a,b)=>b.date.localeCompare(a.date));return entries.length?`Last made ${date(entries[0].date).toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric'})} · Made ${entries.length} time${entries.length===1?'':'s'}`:'Not made yet. A new favorite waiting to happen.';}
 function changeMonth(amount){const d=date(calendarMonth+'-01');d.setMonth(d.getMonth()+amount);calendarMonth=dateKey(d).slice(0,7);render();}
