@@ -57,9 +57,9 @@ The initial SQL migration is checked in under `prisma/migrations`. `db:migrate` 
 | `DATABASE_URL_UNPOOLED` or `DIRECT_URL` | Neon direct PostgreSQL connection string, for migration tooling; the Vercel integration supplies `DATABASE_URL_UNPOOLED` automatically |
 | `BETTER_AUTH_SECRET` | A generated secret of at least 32 characters |
 | `BETTER_AUTH_URL` | Your exact deployed origin, e.g. `https://your-app.vercel.app` |
-| `RESEND_API_KEY` | Optional; enables password recovery with the sender below |
+| `RESEND_API_KEY` | Enables password recovery and verification email with the sender below |
 | `AUTH_EMAIL_FROM` | Optional; a verified sender such as `Stock & Simmer <accounts@your-domain.com>` |
-| `AUTH_VERIFY_EMAIL` | Set to `true` with a working mail sender to send address-verification emails |
+| `AUTH_VERIFY_EMAIL` | Verification emails default to enabled when Resend is configured. Set to `false` to disable verification emails. |
 | `AUTH_REQUIRE_VERIFIED_EMAIL` | Optional; set to `true` after testing verification delivery to require verification on new sign-ins |
 
 4. Apply migrations to the production Neon database once using `pnpm db:migrate` from a trusted terminal configured for that database. Builds intentionally do not run database migrations automatically.
@@ -83,7 +83,7 @@ Use a separate Neon branch/database and secret for development and preview deplo
 
 Set `RESEND_API_KEY` and `AUTH_EMAIL_FROM` with a verified Resend sender to enable the “Forgot your password?” link. This sends the reset link to the account email, opens a password-reset form, and revokes existing sessions after reset. Without these values, the app hides the recovery link. See [Better Auth email/password](https://better-auth.com/docs/authentication/email-password) and [Resend email API](https://resend.com/docs/api-reference/emails/send-email).
 
-Set `AUTH_VERIFY_EMAIL=true` to send confirmation links for new accounts and to offer a verification link in **Your kitchen** for existing users. Verification and recovery are disabled when either mail credential is absent. Test both forms against an inbox you control before enabling strict verification. `AUTH_REQUIRE_VERIFIED_EMAIL=true` blocks new sign-ins until the account email is verified; it does not terminate existing sessions. No database migration is needed for these account settings.
+A configured Resend sender also enables verification emails for new accounts and adds a verification link in **Your kitchen** for existing users. Set `AUTH_VERIFY_EMAIL=false` to opt out. After deploying and testing both email flows with an inbox you control, set `AUTH_REQUIRE_VERIFIED_EMAIL=true` in production and redeploy. Unverified users receive a verification link when they try to sign in. Enforcement applies to new sign-ins and existing sessions continue until they expire or the user signs out. No database migration is needed for these account settings.
 
 ## Checks
 

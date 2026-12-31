@@ -37,7 +37,7 @@ function createAuth() {
       }}:{}),
     },
     ...(verificationConfigured()?{emailVerification:{
-      sendOnSignUp:true, expiresIn:60*60, autoSignInAfterVerification:false,
+      sendOnSignUp:true, sendOnSignIn:verificationRequired(), expiresIn:60*60, autoSignInAfterVerification:false,
       sendVerificationEmail:async({user,url}:{user:{email:string};url:string})=>{
         queueAccountEmail(user.email,'Verify your Stock & Simmer email',`Confirm your email address using this link:\n${url}\n\nIf you did not create this account, you can ignore this email.`);
       },

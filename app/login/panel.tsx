@@ -1,5 +1,6 @@
 'use client';
 import {useEffect,useState} from 'react';
+import FooterLinks from '../footer-links';
 
 type Mode='signin'|'signup'|'forgot'|'reset';
 export default function AccountPanel({configured,recovery,verifyBeforeSignIn}:{configured:boolean;recovery:boolean;verifyBeforeSignIn:boolean}){
@@ -58,7 +59,7 @@ export default function AccountPanel({configured,recovery,verifyBeforeSignIn}:{c
       {mode==='signin'&&recovery&&<button className="text-button" onClick={()=>change('forgot')}>Forgot your password?</button>}
       {mode==='reset'&&recovery&&<button className="text-button" onClick={()=>change('forgot')}>Request a new reset link</button>}
       {(mode==='forgot'||mode==='reset')&&<button className="text-button" onClick={()=>change('signin')}>Back to sign in</button>}
-      <p className="login-footnote">Your account keeps your kitchen private. Sign in with the same account on each device to sync your changes.</p>
+      <footer className="login-footnote login-policy-footer"><FooterLinks /></footer>
     </div></section>
   </div>;
 }

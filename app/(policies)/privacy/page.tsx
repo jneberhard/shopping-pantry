@@ -1,0 +1,24 @@
+import type { Metadata } from 'next';
+
+export const metadata: Metadata = { title: 'Privacy & Security | Stock & Simmer' };
+
+export default function PrivacyPage() {
+  return (
+    <article>
+      <h1>Privacy &amp; Security</h1>
+      <p>Stock &amp; Simmer stores the information you enter so you can manage your pantry, plan meals, and sync your kitchen across devices.</p>
+
+      <h2>Information we use</h2>
+      <p>When you create an account, we store your name, email address, and a hash of your password. Signed-in kitchens store the pantry, recipes, meal plans, shopping items, cooking notes, and products you choose to save. The sign-in system uses a session cookie, IP address, and browser information to manage sessions and limit abusive requests.</p>
+      <p>Guest kitchens are stored in the current browser. When you sign in, the app keeps a local copy of your kitchen for syncing and pending changes. Barcode scanning uses the camera with your permission. The app processes camera frames on your device and saves barcode details only when you choose to include them in your kitchen.</p>
+
+      <h2>Service providers and calendar sharing</h2>
+      <p>Vercel hosts the site and Neon hosts the account and kitchen database. When account emails are enabled, Resend delivers verification and password reset emails. The site also requests fonts from Google Fonts and sample images from Unsplash. These requests expose ordinary connection information, such as your IP address, to those providers.</p>
+      <p>Calendar subscriptions are optional. Anyone with your subscription link can read your scheduled meals, including meal names, dates, and servings. Replace or disable the link in the app to stop future access through it. Your calendar provider may retain events it has already imported.</p>
+
+      <h2>Security and your choices</h2>
+      <p>The site uses HTTPS, limits repeated sign-in attempts, and checks which account owns a kitchen before serving or accepting its saved data. When password recovery is available, a successful reset ends existing sessions.</p>
+      <p>Use <strong>Your kitchen</strong> to download a backup, manage your saved data, or sign out and clear local data on a shared browser. Clearing this device removes the browser copy. Synced data stays with your account until the data is removed from the account. The site currently has no self-service account deletion.</p>
+    </article>
+  );
+}
