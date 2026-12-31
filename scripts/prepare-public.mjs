@@ -29,7 +29,7 @@ await writeFile('public/ocr/licenses/english-model.txt','English recognition mod
 
 const offlineAssets = [
   '/offline-shopping.html', '/app.js', '/sync.js', '/shopping-offline.js',
-  '/receipt.js', '/logic.js', '/seed.js', '/units.js', '/barcodes.js', '/grocery-aisles.js',
+  '/receipt.js', '/recipe-scan.js', '/logic.js', '/seed.js', '/units.js', '/barcodes.js', '/grocery-aisles.js',
   '/recommendations.js', '/weekly-planner.js', '/purchases.js', '/cooking.js',
   '/style.css', '/sync.css', '/icon.svg', '/manifest.webmanifest',
 ];

@@ -18,6 +18,7 @@ model User {
   sessions      Session[]
   accounts      Account[]
   household     Household?
+  sharedRecipes SharedRecipe[]
   kitchenMemberships KitchenMember[]
   redeemedKitchenInvites KitchenInvite[]
   @@map("users")
@@ -229,4 +230,25 @@ model ShoppingCheck {
   key         String
   @@id([householdId,key])
   @@map("shopping_checks")
+}
+
+// Opt-in snapshots. No private kitchen or private recipe identifier is shared.
+model SharedRecipe {
+  id          String   @id @default(cuid())
+  ownerId     String
+  owner       User     @relation(fields:[ownerId],references:[id],onDelete:Cascade)
+  contentHash String
+  name        String
+  description String   @default("")
+  category    String
+  minutes     Int
+  servings    Int
+  image       String   @default("")
+  steps       String
+  ingredients Json
+  createdAt   DateTime @default(now())
+
+  @@unique([ownerId,contentHash])
+  @@index([ownerId,id])
+  @@map("shared_recipes")
 }

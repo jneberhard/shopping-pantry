@@ -27,7 +27,7 @@ async function decode(file, signal) {
   } finally { URL.revokeObjectURL(url); }
 }
 
-export async function recognizeReceipt(file,{signal=new AbortController().signal,onProgress=()=>{}}={}) {
+export async function recognizeReceipt(file,{signal=new AbortController().signal,onProgress=()=>{},recipe=false}={}) {
   if (signal.aborted) throw abortError();
   let worker,finished=false,timer;
   let rejectInterrupted;
@@ -46,12 +46,12 @@ export async function recognizeReceipt(file,{signal=new AbortController().signal
       workerBlobURL:false,
       gzip:true,
       logger:({status,progress})=>{
-        if(!finished)onProgress(status==='recognizing text'?'Reading receipt… '+Math.round(progress*100)+'%':'Preparing receipt scanner…');
+        if(!finished)onProgress(status==='recognizing text'?'Reading '+(recipe?'recipe':'receipt')+'. '+Math.round(progress*100)+'%':'Preparing scanner.');
       },
       errorHandler:()=>{rejectInterrupted(new Error('Recognition worker failed.'));}
     });
     if(finished){await worker.terminate();throw abortError();}
-    await worker.setParameters({tessedit_pageseg_mode:Tesseract.PSM.SINGLE_BLOCK,preserve_interword_spaces:'1'});
+    await worker.setParameters({tessedit_pageseg_mode:recipe?Tesseract.PSM.AUTO:Tesseract.PSM.SINGLE_BLOCK,preserve_interword_spaces:'1'});
     const result=await worker.recognize(image);
     return result.data.text;
   })();
